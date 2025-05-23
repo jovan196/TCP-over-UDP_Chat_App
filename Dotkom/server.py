@@ -1,25 +1,29 @@
 import socket
-import struct
+from Features.handshake import server_handshake
+from Features.flow_control import SlidingWindowReceiver
 
-host = '127.0.0.1'
-port = 5000
+LISTEN_ADDR = ('0.0.0.0', 41234)
+SRC_PORT = 41234
+DEST_PORT = 12345
 
-server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-server_socket.bind((host, port))
-server_socket.listen(1)  # Listen for 1 connection
-print("Server listening...")
+def main():
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.bind(LISTEN_ADDR)
+    print("[SERVER] Waiting for handshake...")
+    success, client_addr, client_isn = server_handshake(sock)
+    if success:
+        print(f"[SERVER] Handshake successful with {client_addr}!")
+    else:
+        print("[SERVER] Handshake failed.")
+        sock.close()
+        return
 
-conn, addr = server_socket.accept()
-print(f"Connected by {addr}")
-conn.settimeout(5)
+    print("[SERVER] Receiving data...")
+    receiver = SlidingWindowReceiver(sock, expected_seq=client_isn + 1)
+    data = receiver.receive_data(SRC_PORT, DEST_PORT)
+    print(f"[SERVER] Received data: {data!r}")
+    print("[SERVER] Closing socket.")
+    sock.close()
 
-data = conn.recv(13)  
-if data:
-    num, fl, msg = struct.unpack('if5s', data)
-    print("Received:", num, fl, msg.decode())
-
-    # Send response
-    conn.send("Hello, client".encode())
-
-conn.close()
-server_socket.close()
+if __name__ == "__main__":
+    main()
