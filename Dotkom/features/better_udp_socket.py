@@ -8,7 +8,8 @@ class BetterUDPSocket:
     HEADER_SIZE = MAX_HEADER_SIZE
     PAYLOAD_SIZE = MAX_PAYLOAD_SIZE
 
-    def __init__(self, udp_socket=None):
+    def __init__(self, udp_socket=None, remote_addr=None):
+
         if udp_socket:
             self.socket = udp_socket
         else:
@@ -16,8 +17,13 @@ class BetterUDPSocket:
         self.connected = False
         self.remote_addr = None
         self.src_port = None
-        self.dest_port = None
 
+        # # buat shared socket later
+        # self.dest_port = None
+        # self.socket = udp_socket or socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        # self.connected = remote_addr is not None
+
+    # ============================== CONNECT ===============================
     def connect(self, server_addr, src_port, dest_port):
         x = random.randint(0, 2**32 - 1)
 
@@ -46,6 +52,7 @@ class BetterUDPSocket:
         print(f"[CLIENT] Handshake successful with ({server_addr}:{dest_port})")
         return x 
 
+    # ============================== LISTEN ===============================
     def listen(self, port):
         self.src_port = port
         self.socket.bind(('0.0.0.0', port))
@@ -82,6 +89,7 @@ class BetterUDPSocket:
         print(f"[BetterUDPSocket] Handshake successful with {client_addr}!")
         return client_isn
 
+    # ============================== SEND ===============================
     def send(self, data):
         if not self.connected or not self.remote_addr:
             raise RuntimeError("Socket not connected")
@@ -89,12 +97,14 @@ class BetterUDPSocket:
         sender = GoBackNSender(self.socket, self.remote_addr)
         sender.send_data(data, self.src_port, self.dest_port)
 
+    # ============================== RECEIVE ===============================
     def receive(self):
         if not self.connected:
             raise RuntimeError("Socket not connected")
-        receiver = GoBackNReceiver(self.socket)
+        receiver = GoBackNReceiver(self.socket, self.remote_addr)
         data = receiver.receive_data(self.src_port, self.dest_port)
         return data
 
+    # ============================== CLOSE ===============================
     def close(self):
         self.socket.close()
