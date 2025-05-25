@@ -69,29 +69,30 @@ class GoBackNSender:
 
         ack_thread.join()
 
-        # --- Four-way handshake start ---
+    
+        # --- Four-way handshake start --- COMMENTED TEMP FOR DEV
         # 1. Send FIN
-        fin_seq = segments[-1].seq_num + len(segments[-1].payload) if segments else seq_start
-        fin_seg = Segment(src_port, dest_port, seq_num=fin_seq, flags=FIN)
+        # fin_seq = segments[-1].seq_num + len(segments[-1].payload) if segments else seq_start
+        # fin_seg = Segment(src_port, dest_port, seq_num=fin_seq, flags=FIN)
 
-        self.sock.sendto(fin_seg.pack(), self.dest_addr)
+        # self.sock.sendto(fin_seg.pack(), self.dest_addr)
 
-        # 2. Wait for ACK (for FIN)
-        while True:
-            data, _ = self.sock.recvfrom(128)
-            seg = Segment.unpack(data)
-            if (seg.flags & ACK) and seg.ack_num == fin_seq + 1:
-                break
+        # # 2. Wait for ACK (for FIN)
+        # while True:
+        #     data, _ = self.sock.recvfrom(128)
+        #     seg = Segment.unpack(data)
+        #     if (seg.flags & ACK) and seg.ack_num == fin_seq + 1:
+        #         break
 
-        # 3. Wait for FIN from receiver
-        while True:
-            data, _ = self.sock.recvfrom(128)
-            seg = Segment.unpack(data)
-            if seg.flags & FIN:
-                # 4. Send ACK for receiver's FIN
-                ack_seg = Segment(src_port, dest_port, ack_num=seg.seq_num + 1, flags=ACK)
-                self.sock.sendto(ack_seg.pack(), self.dest_addr)
-                break
+        # # 3. Wait for FIN from receiver
+        # while True:
+        #     data, _ = self.sock.recvfrom(128)
+        #     seg = Segment.unpack(data)
+        #     if seg.flags & FIN:
+        #         # 4. Send ACK for receiver's FIN
+        #         ack_seg = Segment(src_port, dest_port, ack_num=seg.seq_num + 1, flags=ACK)
+        #         self.sock.sendto(ack_seg.pack(), self.dest_addr)
+        #         break
 
 class GoBackNReceiver:
     def __init__(self, sock, remote_addr):
@@ -107,7 +108,7 @@ class GoBackNReceiver:
         fin_seq_received = None
 
         # add timeout for main receive loop
-        self.sock.settimeout(1.0)
+        self.sock.settimeout(3.0)
 
         while True:
             try:
