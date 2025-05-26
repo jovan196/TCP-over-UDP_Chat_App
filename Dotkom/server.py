@@ -1,97 +1,121 @@
 import threading
+import socket
 import random
+import json
+from datetime import datetime
 from features.better_udp_socket import BetterUDPSocket
-from features.segment import Segment, SYN, ACK
+from features.segment import Segment, SYN, ACK, FIN
 from collections import deque
 
 SRC_PORT = 41234
 clients = {}   # maps client address to a BetterUDPSocket for that client
+client_counter = 1
+MIN_PAYLOAD_LEN = 1
 
-def broadcast_message(message, sender_addr):
+def broadcast_message(message):
     """
-    Send the message to all connected clients except the one with the same IP and port as sender_addr.
+    Send the provided message to every connected client.
     """
     for addr, client_sock in clients.items():
-        # Skip the sender
-        if addr == sender_addr:
-            continue
         try:
             client_sock.send(message)
-            print(f"[SERVER] Broadcasted message to {addr}")
+            print(f"[SERVER] Broadcasted message to: IP {addr[0]}, Port {addr[1]}")
         except Exception as e:
-            print(f"[SERVER] Broadcast error to {addr}: {e}")
+            print(f"[SERVER] Broadcast error to: IP {addr[0]}, Port {addr[1]}: {e}")
 
 def client_receive(client_sock, client_addr):
     while True:
         try:
             data = client_sock.receive()
-            decoded = data.decode()
-            print(f"[SERVER] Data from {client_addr}: {decoded}")
-            # Only broadcast if the decoded message is not empty.
-            if decoded.strip():
-                broadcast_message(data, client_addr)  # pass sender's address
-            else:
-                print(f"[SERVER] Empty message from {client_addr}, not broadcasting.")
+            if not data:
+                continue
+            decoded = data.decode(errors='ignore')
+            
+            try:
+                # Try parsing the JSON formatted message
+                msg_obj = json.loads(decoded)
+                name = msg_obj.get("name", str(client_addr))
+                timestamp = msg_obj.get("timestamp", datetime.now().strftime("%I:%M %p"))
+                payload = msg_obj.get("payload", "")
+                formatted = f"{name} [{timestamp}]: {payload}"
+                broadcast_message(formatted.encode())
+            except Exception as ex:
+                # Fallback in case JSON parsing fails
+                print(f"[SERVER] Error decoding JSON from {client_addr}: {ex}")
         except Exception as e:
-            # Check if it's a non-blocking error
             if isinstance(e, socket.error) and e.errno == 10035:
-                continue  # No data available currently, so just loop again.
+                continue
             print(f"[SERVER] Error from {client_addr}: {e}")
             break
 
 def process_handshake(main_sock, initial_data, addr):
-    """
-    Performs a handshake for a new client using the received initial packet.
-    This function mimics your current listen() logic (without binding),
-    then returns a new BetterUDPSocket instance dedicated for that client.
-    """
-    # Unpack the incoming SYN segment.
-    syn_seg = Segment.unpack(initial_data)
+    global client_counter
+    try:
+        syn_seg = Segment.unpack(initial_data)
+    except Exception as e:
+        raise RuntimeError(f"Handshake failed: Cannot unpack initial data: {e}")
+    
     if not (syn_seg.flags & SYN):
         raise RuntimeError("Handshake failed: Expected SYN flag")
     client_isn = syn_seg.seq_num
 
-    # Send SYN-ACK
     y = random.randint(0, 2**32 - 1)
     synack_seg = Segment(
         syn_seg.dest_port, syn_seg.src_port,
         seq_num=y, ack_num=client_isn + 1,
         flags=(SYN | ACK)
     )
-    main_sock.socket.sendto(synack_seg.pack(), addr)
-
-    # Wait for ACK (using the same underlying socket)
-    data, addr2 = main_sock.socket.recvfrom(128)
-    ack_seg = Segment.unpack(data)
+    try:
+        main_sock.socket.sendto(synack_seg.pack(), addr)
+    except Exception as e:
+        raise RuntimeError(f"Handshake failed: Cannot send SYN-ACK: {e}")
+    
+    try:
+        data, addr2 = main_sock.socket.recvfrom(128)
+    except Exception as e:
+        raise RuntimeError(f"Handshake failed: Cannot receive ACK: {e}")
+    
+    try:
+        ack_seg = Segment.unpack(data)
+    except Exception as e:
+        raise RuntimeError(f"Handshake failed: Cannot unpack ACK: {e}")
+    
     if not (ack_seg.flags & ACK) or ack_seg.ack_num != y + 1:
         raise RuntimeError("Handshake failed: Bad ACK")
     
-    # Handshake successful. Create a new BetterUDPSocket for this client,
-    # reusing the same underlying UDP socket.
+    # Handshake successful: create a new BetterUDPSocket for this client.
     new_sock = BetterUDPSocket(main_sock.socket)
     new_sock.remote_addr = addr
     new_sock.src_port = main_sock.src_port  # use the same server port
     new_sock.dest_port = syn_seg.src_port
-    print(f"[BetterUDPSocket] Handshake successful with {addr}!")
+    new_sock.client_name = f"Client{client_counter}"
+    client_counter += 1
+    print(f"[BetterUDPSocket] Handshake successful with {addr}! Assigned name: {new_sock.client_name}")
     return new_sock
 
 def main():
     main_sock = BetterUDPSocket()
-    main_sock.bind(SRC_PORT)
+    main_sock.bind(('0.0.0.0',SRC_PORT))
     print(f"[SERVER] Listening on port {SRC_PORT}...")
 
     while True:
         try:
             data, addr = main_sock.socket.recvfrom(128)
         except TimeoutError:
-            continue  # or break, or handle as needed
+            continue
         except Exception as e:
+            if isinstance(e, socket.error) and e.errno == 10035:
+                # Silently ignore non-blocking errors
+                continue
             print(f"[SERVER] Socket error: {e}")
             continue
         
         if addr not in clients:
-            seg = Segment.unpack(data)
-        
+            try:
+                seg = Segment.unpack(data)
+            except Exception as e:
+                print(f"[SERVER] Error unpacking from {addr}: {e}")
+                continue
             if seg.flags & SYN:
                 try:
                     client_sock = process_handshake(main_sock, data, addr)
@@ -103,7 +127,7 @@ def main():
                     print(f"[SERVER] Handshake error with {addr}: {e}")
             else:
                 print(f"[SERVER] Received non-handshake packet from unknown client {addr}")
-        # Else: skip processing; let the client thread handle its own packets.
+        # Already-connected clients are handled in their own threads.
 
 if __name__ == "__main__":
     main()

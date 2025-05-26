@@ -94,11 +94,11 @@ class GoBackNSender:
                 if seg.flags & FIN:
                     ack_seg = Segment(src_port, dest_port, ack_num=seg.seq_num + 1, flags=ACK)
                     self.sock.sendto(ack_seg.pack(), self.dest_addr)
-                    print(f"[GoBackNSender] Received FIN, sent final ACK (ack_num={seg.seq_num + 1})")
+                    # print(f"[GoBackNSender] Received FIN, sent final ACK (ack_num={seg.seq_num + 1})")
                     fin_received = True
                     break
             except Exception:
-                print(f"[GoBackNSender] No FIN received on attempt {attempt + 1}")
+                pass
 
         # if not fin_received:
         #     print("[GoBackNSender] No FIN received from receiver, closing anyway.")
@@ -124,7 +124,7 @@ class GoBackNReceiver:
                 try:
                     data, addr = self.sock.recvfrom(128)
                 except Exception:
-                    print("[Receiver] Timeout reached, ending receive loop.")
+                    # print("[Receiver] Timeout reached, ending receive loop.")
                     break
 
                 seg = Segment.unpack(data)
@@ -132,10 +132,10 @@ class GoBackNReceiver:
                 # print(f"[Receiver] Received segment: seq={seg.seq_num}, flags={seg.flags}")
 
                 if seg.flags & FIN:
-                    print(f"[Receiver] Received FIN from sender (seq={seg.seq_num})")
+                    # print(f"[Receiver] Received FIN from sender (seq={seg.seq_num})")
                     fin_ack = Segment(src_port, dest_port, ack_num=seg.seq_num + 1, flags=ACK)
                     self.sock.sendto(fin_ack.pack(), sender_addr)
-                    print(f"[Receiver] Sent ACK for FIN (ack_num={seg.seq_num + 1})")
+                    # print(f"[Receiver] Sent ACK for FIN (ack_num={seg.seq_num + 1})")
                     fin_received = True
                     break
 
@@ -145,13 +145,12 @@ class GoBackNReceiver:
 
                 ack_seg = Segment(src_port, dest_port, ack_num=Rn, flags=ACK)
                 self.sock.sendto(ack_seg.pack(), sender_addr)
-                print(f"[Receiver] Sent ACK (ack_num={Rn})")
+                # print(f"[Receiver] Sent ACK (ack_num={Rn})")
 
         except Exception as e:
             print(f"[Receiver] Exception during data reception: {e}")
 
         if not sender_addr:
-            print("[Receiver] No sender address, exiting.")
             return b''.join(received_data)
 
         # --- 2. If FIN was not received during data phase, wait for it ---

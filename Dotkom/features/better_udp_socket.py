@@ -80,7 +80,7 @@ class BetterUDPSocket:
     def send(self, data):
         if not self.remote_addr:
             raise RuntimeError("Socket not connected")
-        print(f"[BetterUDPSocket] Sending data: {data.decode()}")
+        # print(f"[BetterUDPSocket] Sending data: {data.decode()}")
         sender = GoBackNSender(self.socket, self.remote_addr)
         sender.send_data(data, self.src_port, self.dest_port)
 
@@ -92,6 +92,6 @@ class BetterUDPSocket:
     def close(self):
         self.socket.close()
 
-    def bind(self, port):
-        self.src_port = port
-        self.socket.bind(('0.0.0.0', port))
+    def bind(self, address):
+        self.socket.bind(address)
+        self.src_port = address[1]
