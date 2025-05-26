@@ -13,7 +13,6 @@ class BetterUDPSocket:
             self.socket = udp_socket
         else:
             self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.connected = False
         self.remote_addr = None
         self.src_port = None
         self.dest_port = None
@@ -39,7 +38,6 @@ class BetterUDPSocket:
         self.socket.sendto(ack_seg.pack(), server_addr)
 
         # Connection Esstablished
-        self.connected = True
         self.remote_addr = server_addr
         self.src_port = src_port
         self.dest_port = dest_port
@@ -48,8 +46,6 @@ class BetterUDPSocket:
 
     def listen(self, port):
         self.src_port = port
-        self.socket.bind(('0.0.0.0', port))
-        print(f"[BetterUDPSocket] Listening on 0.0.0.0:{port} for handshake...")
 
         # Wait for SYN
         data, client_addr = self.socket.recvfrom(128)
@@ -77,24 +73,25 @@ class BetterUDPSocket:
 
         # Connection established
         self.remote_addr = client_addr
-        self.connected = True
         self.dest_port = syn_seg.src_port  
         print(f"[BetterUDPSocket] Handshake successful with {client_addr}!")
         return client_isn
 
     def send(self, data):
-        if not self.connected or not self.remote_addr:
+        if not self.remote_addr:
             raise RuntimeError("Socket not connected")
         print(f"[BetterUDPSocket] Sending data: {data.decode()}")
         sender = GoBackNSender(self.socket, self.remote_addr)
         sender.send_data(data, self.src_port, self.dest_port)
 
     def receive(self):
-        if not self.connected:
-            raise RuntimeError("Socket not connected")
         receiver = GoBackNReceiver(self.socket)
         data = receiver.receive_data(self.src_port, self.dest_port)
         return data
 
     def close(self):
         self.socket.close()
+
+    def bind(self, port):
+        self.src_port = port
+        self.socket.bind(('0.0.0.0', port))
