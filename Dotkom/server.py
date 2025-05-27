@@ -29,16 +29,21 @@ def client_receive(client_sock, client_addr):
             data = client_sock.receive()
             if not data:
                 continue
-            decoded = data.decode(errors='ignore')
+            decoded = data.decode(errors='ignore').strip()
             
             try:
-                # Try parsing the JSON formatted message
+                # Parse the JSON formatted message
                 msg_obj = json.loads(decoded)
                 name = msg_obj.get("name", str(client_addr))
                 timestamp = msg_obj.get("timestamp", datetime.now().strftime("%I:%M %p"))
                 payload = msg_obj.get("payload", "")
                 formatted = f"{name} [{timestamp}]: {payload}"
-                broadcast_message(formatted.encode())
+                if payload != "!disconnect":
+                    broadcast_message(formatted.encode())
+                else:
+                    print(f"[SERVER] Received !disconnect from {client_addr}. Sending end connection message.")
+                    client_sock.send(b"<endConnection!!>")
+
             except Exception as ex:
                 # Fallback in case JSON parsing fails
                 print(f"[SERVER] Error decoding JSON from {client_addr}: {ex}")
@@ -95,7 +100,7 @@ def process_handshake(main_sock, initial_data, addr):
 
 def main():
     main_sock = BetterUDPSocket()
-    main_sock.bind(('0.0.0.0',SRC_PORT))
+    main_sock.bind(('10.97.57.237',SRC_PORT))
     print(f"[SERVER] Listening on port {SRC_PORT}...")
 
     while True:

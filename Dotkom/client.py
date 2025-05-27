@@ -6,7 +6,7 @@ from datetime import datetime
 from features.better_udp_socket import BetterUDPSocket
 
 CLIENT_NAME = "TeoNIGGG"  
-SERVER_ADDR = ('127.0.0.1', 41234)
+SERVER_ADDR = ('10.97.57.237', 41234)
 SRC_PORT = 59000
 DEST_PORT = 41234
 
@@ -30,7 +30,7 @@ def listen_for_messages(sock):
 
 def main():
     sock = BetterUDPSocket()
-    sock.bind(('0.0.0.0', SRC_PORT))
+    sock.bind(('10.97.57.237', SRC_PORT))
     print("[CLIENT] Starting handshake...")
     try:
         initial_seq_num = sock.connect(SERVER_ADDR, SRC_PORT, DEST_PORT)
