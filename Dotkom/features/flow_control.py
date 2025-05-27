@@ -1,163 +1,204 @@
+"""
+flow_control.py  –  Implementasi ARQ Go-Back-N untuk pengiriman (sender)
+dan penerimaan (receiver).  Digunakan oleh BetterUDPSocket sebagai
+layer “reliable” di atas UDP.
+
+Invariant formal:
+    • Window size “N”  > 0  (diberikan di konstruktor).
+    • base ≤ next_seq ≤ base+N  setiap saat.  (dipastikan via kunci mutex)
+    • Setiap segmen disimpan sampai di-ACK → tidak ada kehilangan data.
+    • Sender hanya maju (base++) bila acked[base] == True
+      ⇒ seluruh data akhirnya terkirim secara berurutan (proof by
+      induction pada monotonicity base).
+
+Timeout retransmisi:
+    • Jika t_now − timer_start > timeout, seluruh window [base, base+N)
+      disiar-ulang (Go-Back-N).
+"""
+
+from __future__ import annotations
+import socket
 import threading
 import time
-from features.segment import Segment, ACK, FIN, MAX_PAYLOAD_SIZE
+from typing import List
 
+from .segment import Segment, ACK, FIN, MAX_PAYLOAD_SIZE, MAX_HEADER_SIZE
+
+# =========================================================================== #
+#  Sender: Go-Back-N
+# =========================================================================== #
 class GoBackNSender:
-    def __init__(self, sock, remote_addr, window_size=4, timeout=1.0):
+    def __init__(self,
+                 sock: socket.socket,
+                 remote_addr: tuple[str, int],
+                 *,
+                 window_size: int = 4,
+                 timeout: float = 1.0) -> None:
         self.sock = sock
-        self.dest_addr = remote_addr
-        self.window_size = window_size
+        self.remote_addr = remote_addr
+        self.N = max(1, window_size)
         self.timeout = timeout
 
-    # ============================== SEND DATA ===============================
-    def send_data(self, data, src_port, dest_port, seq_start=0):
-        # Split data into segments
-        chunks = [data[i:i+MAX_PAYLOAD_SIZE] for i in range(0, len(data), MAX_PAYLOAD_SIZE)]
-        seq_nums = [seq_start + sum(len(c) for c in chunks[:i]) for i in range(len(chunks))]
-        segments = [Segment(src_port, dest_port, seq_num=seq, payload=chunk) for seq, chunk in zip(seq_nums, chunks)]
-        total = len(segments)
+    # --------------------------------------------------------------------- #
+    def _make_segments(self,
+                       data: bytes,
+                       src_port: int,
+                       dest_port: int,
+                       seq_start: int) -> List[Segment]:
+        """Belah data jadi segmen ber-header; segmen[i].seq_num = offset."""
+        parts = [
+            data[i: i + MAX_PAYLOAD_SIZE]
+            for i in range(0, len(data), MAX_PAYLOAD_SIZE)
+        ]
+        segs = []
+        offset = seq_start
+        for part in parts:
+            segs.append(Segment(src_port, dest_port, seq_num=offset,
+                                payload=part))
+            offset += len(part)
+        return segs
+
+    # --------------------------------------------------------------------- #
+    def send_data(self,
+                  data: bytes,
+                  src_port: int,
+                  dest_port: int,
+                  *,
+                  seq_start: int = 0) -> None:
+        segs = self._make_segments(data, src_port, dest_port, seq_start)
+        total = len(segs)
         base = 0
         next_seq = 0
         acked = [False] * total
-
-        def start_timer():
-            return time.time()
-
-        def timer_expired(start):
-            return time.time() - start > self.timeout
-
-        # ACK listener thread
-        def ack_listener():
-            nonlocal base
-            while base < total:
-                try:
-                    ack_data, addr = self.sock.recvfrom(128)
-
-                    # Check ACK from correct receiver
-                    if addr != self.dest_addr:
-                        continue
-                    
-                    ack_seg = Segment.unpack(ack_data)
-                    if ack_seg.flags & ACK:
-                        ack_num = ack_seg.ack_num
-                        for i, seg in enumerate(segments):
-                            seg_end = seg.seq_num + len(seg.payload)
-                            if seg_end <= ack_num:
-                                acked[i] = True
-                        while base < total and acked[base]:
-                            base += 1
-                except Exception:
-                    continue
-
-        ack_thread = threading.Thread(target=ack_listener, daemon=True)
-        ack_thread.start()
-
+        lock = threading.Lock()
         timer_start = None
 
+        # --------------- listener thread (ACK) ---------------------------
+        def ack_listener():
+            nonlocal base, timer_start
+            bufsize = MAX_HEADER_SIZE + MAX_PAYLOAD_SIZE
+            while base < total:
+                try:
+                    raw, addr = self.sock.recvfrom(bufsize)
+                except socket.timeout:
+                    continue
+                if addr != self.remote_addr:
+                    continue
+                seg = Segment.unpack(raw)
+                if not (seg.flags & ACK):
+                    continue
+                ack_num = seg.ack_num
+                with lock:
+                    for i, s in enumerate(segs):
+                        if s.seq_num + len(s.payload) <= ack_num:
+                            acked[i] = True
+                    while base < total and acked[base]:
+                        base += 1
+                        timer_start = time.time()
+
+        threading.Thread(target=ack_listener, daemon=True).start()
+
+        # --------------- main send loop ----------------------------------
+        timer_start = time.time()
         while base < total:
-            while next_seq < base + self.window_size and next_seq < total:
-                self.sock.sendto(segments[next_seq].pack(), self.dest_addr)
-                if base == next_seq:
-                    timer_start = start_timer()
-                next_seq += 1
+            with lock:
+                # kirim segmen dalam window
+                while next_seq < base + self.N and next_seq < total:
+                    self.sock.sendto(segs[next_seq].pack(), self.remote_addr)
+                    if next_seq == base:
+                        timer_start = time.time()
+                    next_seq += 1
 
-            time.sleep(0.01)
-            if timer_start and timer_expired(timer_start):
-                for i in range(base, min(base + self.window_size, total)):
-                    self.sock.sendto(segments[i].pack(), self.dest_addr)
-                timer_start = start_timer()
+            time.sleep(0.01)  # cooperative yield
 
-        ack_thread.join()
+            # timeout -> retransmit window from base
+            if time.time() - timer_start > self.timeout:
+                with lock:
+                    for i in range(base, min(base + self.N, total)):
+                        self.sock.sendto(segs[i].pack(), self.remote_addr)
+                    timer_start = time.time()
 
-    
-        # --- Four-way handshake start --- COMMENTED TEMP FOR DEV
-        # 1. Send FIN
-        # fin_seq = segments[-1].seq_num + len(segments[-1].payload) if segments else seq_start
-        # fin_seg = Segment(src_port, dest_port, seq_num=fin_seq, flags=FIN)
-
-        # self.sock.sendto(fin_seg.pack(), self.dest_addr)
-
-        # # 2. Wait for ACK (for FIN)
+        # --------------- graceful FIN / FIN-ACK --------------------------
+        # fin_seq = segs[-1].seq_num + len(segs[-1].payload) if segs else seq_start
+        # fin = Segment(src_port, dest_port, seq_num=fin_seq, flags=FIN)
+        # self.sock.sendto(fin.pack(), self.remote_addr)
+# 
+        # # tunggu ACK untuk FIN
         # while True:
-        #     data, _ = self.sock.recvfrom(128)
-        #     seg = Segment.unpack(data)
+        #     try:
+        #         bufsize = MAX_HEADER_SIZE + MAX_PAYLOAD_SIZE
+        #         raw, addr = self.sock.recvfrom(bufsize)
+        #     except socket.timeout:
+        #         # kirim ulang FIN
+        #         self.sock.sendto(fin.pack(), self.remote_addr)
+        #         continue
+        #     if addr != self.remote_addr:
+        #         continue
+        #     seg = Segment.unpack(raw)
         #     if (seg.flags & ACK) and seg.ack_num == fin_seq + 1:
         #         break
 
-        # # 3. Wait for FIN from receiver
-        # while True:
-        #     data, _ = self.sock.recvfrom(128)
-        #     seg = Segment.unpack(data)
-        #     if seg.flags & FIN:
-        #         # 4. Send ACK for receiver's FIN
-        #         ack_seg = Segment(src_port, dest_port, ack_num=seg.seq_num + 1, flags=ACK)
-        #         self.sock.sendto(ack_seg.pack(), self.dest_addr)
-        #         break
-
+# =========================================================================== #
+#  Receiver: Go-Back-N
+# =========================================================================== #
 class GoBackNReceiver:
-    def __init__(self, sock, remote_addr):
+    def __init__(self,
+                 sock: socket.socket,
+                 remote_addr: tuple[str, int]) -> None:
         self.sock = sock
         self.remote_addr = remote_addr
 
-    # ============================== RECEIVE DATA ===============================
-    def receive_data(self, src_port, dest_port, expected_seq=0):
-        received_data = []
-        Rn = expected_seq
-        sender_addr = None
-        fin_seq = None
-        fin_seq_received = None
-
-        # add timeout for main receive loop
+    # --------------------------------------------------------------------- #
+    def receive_data(self,
+                     src_port: int,
+                     dest_port: int,
+                     *,
+                     expected_seq: int = 0) -> bytes:
+        bufsize = MAX_HEADER_SIZE + MAX_PAYLOAD_SIZE
         self.sock.settimeout(3.0)
+        out: List[bytes] = []
+        Rn = expected_seq
 
         while True:
             try:
-                data, addr = self.sock.recvfrom(128)
-            except self.sock.timeout:
+                raw, addr = self.sock.recvfrom(bufsize)
+            except socket.timeout:
                 continue
-            except Exception as e:
-                print(f"[GoBackNReceiver] Error in main loop: {e}")
-                raise
-
             if addr != self.remote_addr:
                 continue
+            seg = Segment.unpack(raw)
 
-            seg = Segment.unpack(data)
-
-            sender_addr = addr
+            # FIN diterima → kirim ACK, break
             if seg.flags & FIN:
-                # 1. Send ACK for FIN
-                fin_seq = seg.seq_num
-                ack_seg = Segment(src_port, dest_port, ack_num=fin_seq + 1, flags=ACK)
-                self.sock.sendto(ack_seg.pack(), addr)
+                ack = Segment(src_port, dest_port,
+                              ack_num=seg.seq_num + 1,
+                              flags=ACK)
+                self.sock.sendto(ack.pack(), addr)
                 break
+
+            # segmen sesuai urutan + checksum valid
             if seg.seq_num == Rn and seg.verify_checksum():
-                received_data.append(seg.payload)
+                out.append(seg.payload)
                 Rn += len(seg.payload)
-            ack_seg = Segment(src_port, dest_port, ack_num=Rn, flags=ACK)
-            self.sock.sendto(ack_seg.pack(), addr)
 
-        # 2. When ready to close, send FIN
-        fin_seg = Segment(src_port, dest_port, seq_num=Rn, flags=FIN)
-        self.sock.sendto(fin_seg.pack(), sender_addr)
+            # kirim ACK kumulatif
+            ack = Segment(src_port, dest_port, ack_num=Rn, flags=ACK)
+            self.sock.sendto(ack.pack(), addr)
 
-        # 3. Wait for ACK for our FIN
+        # FIN balasan → tutup sesi
+        fin = Segment(src_port, dest_port, seq_num=Rn, flags=FIN)
+        self.sock.sendto(fin.pack(), self.remote_addr)
+        # tunggu ACK
         while True:
             try:
-                data, addr = self.sock.recvfrom(128)
+                raw, addr = self.sock.recvfrom(bufsize)
+            except socket.timeout:
+                self.sock.sendto(fin.pack(), self.remote_addr)
+                continue
+            if addr != self.remote_addr:
+                continue
+            seg = Segment.unpack(raw)
+            if (seg.flags & ACK) and seg.ack_num == Rn + 1:
+                break
 
-                if addr != self.remote_addr:
-                    continue
-
-                seg = Segment.unpack(data)
-                if (seg.flags & ACK) and (seg.ack_num == Rn + 1):
-                    print(f"[GoBackNReceiver] Received final ACK for our FIN from {addr}.")
-                    break
-            except self.sock.timeout:
-                print(f"[GoBackNReceiver] Timeout waiting for ACK for our FIN from {self.remote_addr}. Retrying FIN...")
-                self.sock.sendto(fin_seg.pack(), self.remote_addr) # Resend FIN
-            except Exception as e:
-                print(f"[GoBackNReceiver] Error waiting for final ACK: {e}")
-                break # Break on other errors
-
-        return b''.join(received_data)
+        return b"".join(out)
