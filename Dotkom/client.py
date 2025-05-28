@@ -6,7 +6,7 @@ import json
 from features.better_udp_socket import BetterUDPSocket
 
 CLIENT_NAME = "Salawe"  
-SERVER_ADDR = ('10.97.56.32', 41234)
+SERVER_ADDR = ('192.168.0.103', 41234)
 SRC_PORT = 57000
 DEST_PORT = 41234
 
@@ -17,22 +17,32 @@ def clear_last_input_line():
     sys.stdout.flush()
 
 def listen_for_messages(sock):
-    # Set an appropriate timeout (in seconds) for the underlying socket.
-    sock.socket.settimeout(1)  # 1 second timeout
     while True:
         try:
-            # Attempt to receive a message (will block up to 1 second)
             msg = sock.receive()
             if msg:
-                decoded = msg.decode(errors="ignore")
-                if decoded.strip():
+                decoded = msg.decode(errors="ignore").strip()
+
+                # Attempt to parse as JSON
+                try:
+                    msg_json = json.loads(decoded)
+                    if msg_json.get("type") == "heartbeat":
+                        # Send heartbeat ACK only if it's a heartbeat message
+                        ack_msg = json.dumps({"type": "heartbeat_ack"}).encode()
+                        sock.send(ack_msg)
+                        continue  # skip printing heartbeat message
+                except json.JSONDecodeError:
+                    pass  # Not JSON, process as normal message
+
+                if decoded:
                     print(decoded)
+
         except TimeoutError:
-            # No data within timeout period; continue listening.
             continue
         except Exception as e:
             print("[CLIENT] Listener error:", e)
             break
+
 
 def main():
     sock = BetterUDPSocket()
@@ -65,7 +75,7 @@ def main():
                 break
         except Exception as e:
             print("[CLIENT] Error:", e)
-            break
+            continue
 
     sock.close()
 
