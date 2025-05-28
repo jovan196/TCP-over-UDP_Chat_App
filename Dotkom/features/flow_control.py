@@ -134,7 +134,6 @@ class GoBackNReceiver:
         received_data = []
         Rn = expected_seq
         sender_addr = None
-        fin_received = False
         # self.sock.settimeout(timeout)
 
         # --- 1. Receive all data segments ---
@@ -143,7 +142,8 @@ class GoBackNReceiver:
         try:
             while True:
                 if time.time() - start_time > timeout_limit:
-                    raise TimeoutError("Receiver timeout: no data received for 10 seconds")
+                    raise
+                    # raise TimeoutError("Receiver timeout: no data received for 10 seconds")
 
                 try:
                     # self.sock.settimeout(0.1)

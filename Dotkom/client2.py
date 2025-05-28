@@ -1,13 +1,14 @@
-import socket  # Added import for socket module
+import socket
 import threading
 import sys
 from datetime import datetime
 import json
+import time
 from features.better_udp_socket import BetterUDPSocket
 
 CLIENT_NAME = "Salawe"  
 SERVER_ADDR = ('192.168.0.103', 41234)
-SRC_PORT = 50000
+SRC_PORT = 53000
 DEST_PORT = 41234
 
 def clear_last_input_line():
@@ -16,6 +17,18 @@ def clear_last_input_line():
     sys.stdout.write('\x1b[2K')  # Clear the entire line
     sys.stdout.flush()
 
+def hearbeat_sender(sock):
+    while True:
+        time.sleep(3)
+        formatted_payload = {
+            "name": CLIENT_NAME,
+            "timestamp": datetime.now().strftime("%I:%M %p"),
+            "payload": "<heartbeat>"
+        }
+        json_payload = json.dumps(formatted_payload)
+        sock.send(json_payload.encode())
+
+        
 def listen_for_messages(sock):
     while True:
         try:
@@ -28,8 +41,8 @@ def listen_for_messages(sock):
                     msg_json = json.loads(decoded)
                     if msg_json.get("type") == "heartbeat":
                         # Send heartbeat ACK only if it's a heartbeat message
-                        ack_msg = json.dumps({"type": "heartbeat_ack"}).encode()
-                        sock.send(ack_msg)
+                        # ack_msg = json.dumps({"type": "heartbeat_ack"}).encode()
+                        # sock.send(ack_msg)
                         continue  # skip printing heartbeat message
                 except json.JSONDecodeError:
                     pass  # Not JSON, process as normal message
@@ -43,6 +56,7 @@ def listen_for_messages(sock):
             print("[CLIENT] Listener error:", e)
             break
 
+
 def main():
     sock = BetterUDPSocket()
     sock.bind(('0.0.0.0', SRC_PORT))
@@ -50,6 +64,8 @@ def main():
     try:
         initial_seq_num = sock.connect(SERVER_ADDR, SRC_PORT, DEST_PORT)
         print("[CLIENT] Handshake success, seq:", initial_seq_num)
+        beat_sender_thread = threading.Thread(target=hearbeat_sender, args=(sock,), daemon=True)
+        beat_sender_thread.start()
     except RuntimeError as e:
         print("[CLIENT] Handshake failed:", e)
         return

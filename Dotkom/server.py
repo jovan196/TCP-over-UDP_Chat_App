@@ -8,52 +8,53 @@ import json
 import time
 
 SRC_PORT = 41234
+TIMEOUT = 30
 
 clients = []
 
-def heartbeat_check():
+def heartbeat_manager(client):
+    global clients
     while True:
-        current_time = time.time()
-        for client in clients[:]: 
-            try:
-                if current_time - client['last_heartbeat'] > client['time_out']:
-                    print(f"[SERVER] No heartbeat from {(client['ip'], client['port'])}, removing client.")
-                    clients.remove(client)
-                    continue
+        time.sleep(1)
+        client['time_out'] -= 1
+        # print(f"[HB] Timeout for {(client['ip'], client['port'])}: {client['time_out']}")
 
-                hb_sock = BetterUDPSocket()
-                hb_sock.remote_addr = (client['ip'], client['port'])
-                hb_sock.src_port = SRC_PORT
-                hb_sock.dest_port = client['port']
+        if client['time_out'] <= 0:
+            print(f"[SERVER] Client {(client['ip'], client['port'])} timed out, removing.")
+            if client in clients:
+                clients.remove(client)
+                print("found deletion")
+            break
 
-                heartbeat_msg = json.dumps({"type": "heartbeat"}).encode()
-                hb_sock.send(heartbeat_msg)
-            except Exception as e:
-                print(f"[SERVER] Heartbeat error: {e}")
-        time.sleep(3)
-
-
-
-def broadcast_message(name, message):
+def queue_payload_adder(name, payload, sender_addr):
+    global clients
     timestamp = datetime.now().strftime("%I:%M %p")
-    formatted_message = f"{name} [{timestamp}]: {message}"
+    formatted_message = f"{name} [{timestamp}]: {payload}"
 
+    print("Queueing")
     for client in clients:
+        if (client['ip'], client['port']):
+            client['queue'].put(formatted_message)
+            print("Queue succeed")
+
+
+def send_queued_messages(client):
+    while not client['queue'].empty():
         try:
+            msg = client['queue'].get()
             temp_sock = BetterUDPSocket()
             temp_sock.remote_addr = (client['ip'], client['port'])
             temp_sock.src_port = SRC_PORT
             temp_sock.dest_port = client['port']
-
-            print(f"sending reliably to {(client['ip'], client['port'])}")
-            temp_sock.send(formatted_message.encode())
-            print("send successful")
+            print(f"[SERVER] Sending queued message to {(client['ip'], client['port'])}")
+            temp_sock.send(msg.encode())
         except Exception as e:
             print(f"[SERVER] Error sending to {(client['ip'], client['port'])}: {e}")
 
 
 
 def handle_receive(sock_obj, client_addr):
+    global TIMEOUT
     try:
         global clients
         data = sock_obj.receive()
@@ -66,18 +67,19 @@ def handle_receive(sock_obj, client_addr):
 
             print(f"{timestamp} | {name} ({client_addr[0]}:{client_addr[1]}) : {payload}")
 
-            if payload == "<heartbeat_ack>":
+            if payload == "<heartbeat>":
                 for c in clients:
                     if (c['ip'], c['port']) == client_addr:
-                        c['last_heartbeat'] = time.time()
+                        c['time_out'] = TIMEOUT
                         print(f"[SERVER] Heartbeat ACK received from {client_addr}")
+                        send_queued_messages(c)
                         return
 
             if payload == "!disconnect":
                 clients = [c for c in clients if (c['ip'], c['port']) != client_addr]
                 print(f"[SERVER] Client {client_addr} disconnected and removed from list.")
             else:
-                broadcast_message(name, payload)
+                queue_payload_adder(name, payload, client_addr)
 
     except Exception as e:
         print(f"[SERVER] Receive error from {client_addr}: {e}")
@@ -85,6 +87,7 @@ def handle_receive(sock_obj, client_addr):
 
 
 def main(): 
+    global TIMEOUT
     main_sock = BetterUDPSocket()
     main_sock.bind(('192.168.0.103', SRC_PORT))
     print(f"[SERVER] Listening on port {SRC_PORT}...")
@@ -120,12 +123,16 @@ def main():
                     'port': main_sock.remote_addr[1],
                     'client_isn': client_isn,
                     'dest_port': main_sock.dest_port,
-                    'time_out': 5 # sementara 5
+                    'time_out': TIMEOUT,
+                    'queue': queue.Queue()
                 }
+
                 clients.append(client_info)
                 print("Client Info List:")
                 for info in clients:
                     print(info)
+                h_beat_thread = threading.Thread(target=heartbeat_manager, args=(client_info,), daemon=True)
+                h_beat_thread.start()
 
             elif seg.flags == 0:
                 if client_addr not in [(c['ip'],c['port']) for c in clients]:
