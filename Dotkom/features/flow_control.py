@@ -148,7 +148,7 @@ class GoBackNReceiver:
                 # print(f"[Receiver] Sent ACK (ack_num={Rn})")
 
         except Exception as e:
-            print(f"[Receiver] Exception during data reception: {e}")
+            print(f"[Receiver] Disconnected!")
 
         if not sender_addr:
             return b''.join(received_data)

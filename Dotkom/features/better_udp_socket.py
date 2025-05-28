@@ -1,7 +1,10 @@
 import socket
 import random
+import select
+import threading
 from .flow_control import *
 from .segment import Segment, SYN, ACK, MAX_PAYLOAD_SIZE, MAX_HEADER_SIZE
+import time
 
 class BetterUDPSocket:
     MTU = 128
@@ -16,71 +19,102 @@ class BetterUDPSocket:
         self.remote_addr = None
         self.src_port = None
         self.dest_port = None
+        self.client_name = None
+        self.time_out = None
 
     def connect(self, server_addr, src_port, dest_port):
         x = random.randint(0, 2**32 - 1)
-
-        # Send SYN
         syn_seg = Segment(src_port, dest_port, seq_num=x, flags=SYN)
-        self.socket.sendto(syn_seg.pack(), server_addr)
+        total_timeout = 10
+        retransmit_interval = 0.5
+        start_time = time.time()
+        last_sent = 0
 
-        # Wait for SYN-ACK
-        data, addr = self.socket.recvfrom(128)
-        synack_seg = Segment.unpack(data)
-        if not (synack_seg.flags & SYN and synack_seg.flags & ACK):
-            raise RuntimeError("Handshake failed (no SYN+ACK)")
-        y = synack_seg.seq_num
-        if synack_seg.ack_num != x + 1:
-            raise RuntimeError("Handshake failed (bad ack_num)")
+        while True:
+            current_time = time.time()
 
-        # Send ACK
+            # Send SYN if retransmit interval passed
+            if current_time - last_sent >= retransmit_interval:
+                self.socket.sendto(syn_seg.pack(), server_addr)
+                last_sent = current_time
+
+            # Use select with timeout 0.1 seconds to wait for data
+            ready = select.select([self.socket], [], [], 0.1)
+            if ready[0]:
+                data, addr = self.socket.recvfrom(128)
+                if addr != server_addr:
+                    continue
+
+                synack_seg = Segment.unpack(data)
+                # Validate SYN+ACK
+                if (synack_seg.flags & SYN) and (synack_seg.flags & ACK):
+                    if synack_seg.ack_num == x + 1:
+                        y = synack_seg.seq_num
+                        break
+
+            if current_time - start_time > total_timeout:
+                raise TimeoutError("Handshake timeout waiting for SYN+ACK")
+
+        # Send ACK to complete handshake
         ack_seg = Segment(src_port, dest_port, seq_num=x+1, ack_num=y+1, flags=ACK)
         self.socket.sendto(ack_seg.pack(), server_addr)
 
-        # Connection Esstablished
         self.remote_addr = server_addr
         self.src_port = src_port
         self.dest_port = dest_port
         print(f"[CLIENT] Handshake successful with ({server_addr}:{dest_port})")
-        return x 
+        return x
 
-    def listen(self, port):
+
+    def listen(self, sock, port, client_addr, syn_seg, result_queue):
         self.src_port = port
+        total_timeout = 10
+        retransmit_interval = 0.5
 
-        # Wait for SYN
-        data, client_addr = self.socket.recvfrom(128)
-        syn_seg = Segment.unpack(data)
         client_isn = syn_seg.seq_num
-        if not (syn_seg.flags & SYN):
-            raise RuntimeError("Handshake failed: No SYN received")
-
-        # Send SYN-ACK
-        y =  random.randint(0, 2**32 - 1)
+        y = random.randint(0, 2**32 - 1)
         synack_seg = Segment(
             syn_seg.dest_port, syn_seg.src_port,
             seq_num=y, ack_num=client_isn + 1,
             flags=SYN | ACK
         )
-        self.socket.sendto(synack_seg.pack(), client_addr)
 
-        # Wait for ACK
-        data, addr = self.socket.recvfrom(128)
-        ack_seg = Segment.unpack(data)
-        if not (ack_seg.flags & ACK):
-            raise RuntimeError("Handshake failed: No ACK received")
-        if ack_seg.ack_num != y + 1:
-            raise RuntimeError("Handshake failed: Bad ack_num")
+        start_ack_time = time.time()
+        last_sent = 0  # track last SYN-ACK sent time
 
-        # Connection established
-        self.remote_addr = client_addr
-        self.dest_port = syn_seg.src_port  
-        print(f"[BetterUDPSocket] Handshake successful with {client_addr}!")
-        return client_isn
+        while True:
+            current_time = time.time()
+
+            # retransmit SYN-ACK if interval passed
+            if current_time - last_sent >= retransmit_interval:
+                sock.sendto(synack_seg.pack(), client_addr)
+                last_sent = current_time
+
+            # Use select with small timeout to check for incoming data
+            ready = select.select([sock], [], [], 0.1)
+            if ready[0]:
+                data, addr = sock.recvfrom(128)
+                if addr != client_addr:
+                    continue  # ignore others
+
+                ack_seg = Segment.unpack(data)
+                if (ack_seg.flags & ACK) and ack_seg.ack_num == y + 1:
+                    # handshake complete
+                    self.remote_addr = client_addr
+                    self.dest_port = syn_seg.src_port
+                    print(f"[BetterUDPSocket] Handshake successful with {client_addr}!")
+                    result_queue.put(client_isn) 
+                    return 
+
+            # Check total timeout
+            if current_time - start_ack_time > total_timeout:
+                raise TimeoutError("Handshake timeout waiting for ACK")
+
+
 
     def send(self, data):
         if not self.remote_addr:
             raise RuntimeError("Socket not connected")
-        # print(f"[BetterUDPSocket] Sending data: {data.decode()}")
         sender = GoBackNSender(self.socket, self.remote_addr)
         sender.send_data(data, self.src_port, self.dest_port)
 
@@ -90,6 +124,7 @@ class BetterUDPSocket:
         return data
 
     def close(self):
+        self.is_closed = True
         self.socket.close()
 
     def bind(self, address):
