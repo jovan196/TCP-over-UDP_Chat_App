@@ -6,10 +6,10 @@ import json
 import time
 from features.better_udp_socket import BetterUDPSocket
 
-CLIENT_NAME = "ABdul"  
-SERVER_ADDR = ('192.168.0.103', 41234)
-SRC_PORT = 30000
-DEST_PORT = 41234
+CLIENT_NAME = "cikay"  
+SERVER_ADDR = ('127.0.0.1', 42234)
+SRC_PORT = 53000
+DEST_PORT = 42234
 
 lock_socket = threading.Lock()
 
@@ -60,18 +60,14 @@ def main():
     sock = BetterUDPSocket()
     sock.bind(('0.0.0.0', SRC_PORT))
     print("[CLIENT] Starting handshake...")
-    while True:
-        try:
-            initial_seq_num = sock.connect(SERVER_ADDR, SRC_PORT, DEST_PORT)
-            print("[CLIENT] Handshake success, seq:", initial_seq_num)
-            beat_sender_thread = threading.Thread(target=heartbeat_sender, args=(sock,), daemon=True)
-            beat_sender_thread.start()
-            break
-        except Exception: 
-            continue
-        except RuntimeError as e:
-            print("[CLIENT] Handshake failed:", e)
-            continue
+    try:
+        initial_seq_num = sock.connect(SERVER_ADDR, SRC_PORT, DEST_PORT)
+        print("[CLIENT] Handshake success, seq:", initial_seq_num)
+        beat_sender_thread = threading.Thread(target=heartbeat_sender, args=(sock,), daemon=True)
+        beat_sender_thread.start()
+    except RuntimeError as e:
+        print("[CLIENT] Handshake failed:", e)
+        return
 
     listener_thread = threading.Thread(target=listen_for_messages, args=(sock,), daemon=True)
     listener_thread.start()

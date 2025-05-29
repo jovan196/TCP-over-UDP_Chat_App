@@ -7,8 +7,8 @@ import queue
 import json
 import time
 
-SRC_PORT = 41234
-TIMEOUT = 30
+SRC_PORT = 42234
+TIMEOUT = 5
 
 clients = []
 client_lock = threading.Lock()
@@ -23,6 +23,7 @@ def heartbeat_manager(client):
             if client in clients:
                 clients.remove(client)
                 print("found deletion")
+                queue_payload_adder("SERVER", f"Client {client['ip']} timed out and has been removed.")
             break
 
 def queue_payload_adder(name, payload):
@@ -75,8 +76,14 @@ def handle_receive(sock_obj, client_addr):
                         return
 
             if payload == "!disconnect":
-                clients = [c for c in clients if (c['ip'], c['port']) != client_addr]
+                for c in clients:
+                    if (c['ip'], c['port']) == client_addr:
+                        c['time_out'] = TIMEOUT
+                        print(f"[SERVER] Heartbeat ACK received from {client_addr}")
+                        send_queued_messages(c)
+                        return
                 print(f"[SERVER] Client {client_addr} disconnected and removed from list.")
+                # queue_payload_adder("SERVER", f"Client {client_addr} has been disconnected.")
             else:
                 queue_payload_adder(name, payload)
 
@@ -89,7 +96,7 @@ def main():
     global SKUY
     global TIMEOUT
     main_sock = BetterUDPSocket()
-    main_sock.bind(('192.168.0.103', SRC_PORT))
+    main_sock.bind(('127.0.0.1', SRC_PORT))
     print(f"[SERVER] Listening on port {SRC_PORT}...")
     result_queue = queue.Queue()
 

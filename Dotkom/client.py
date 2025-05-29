@@ -7,9 +7,9 @@ import time
 from features.better_udp_socket import BetterUDPSocket
 
 CLIENT_NAME = "Salawe"  
-SERVER_ADDR = ('192.168.0.103', 41234)
-SRC_PORT = 57000
-DEST_PORT = 41234
+SERVER_ADDR = ('127.0.0.1', 42234)
+SRC_PORT = 55000
+DEST_PORT = 42234
 
 lock_socket = threading.Lock()
 

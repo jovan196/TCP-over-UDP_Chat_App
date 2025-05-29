@@ -6,10 +6,10 @@ import json
 import time
 from features.better_udp_socket import BetterUDPSocket
 
-CLIENT_NAME = "cibay"  
-SERVER_ADDR = ('192.168.0.103', 41234)
-SRC_PORT = 40000
-DEST_PORT = 41234
+CLIENT_NAME = "Salaweeqweqwe"  
+SERVER_ADDR = ('127.0.0.1', 42234)
+SRC_PORT = 57000
+DEST_PORT = 42234
 
 lock_socket = threading.Lock()
 
