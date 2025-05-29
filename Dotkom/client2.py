@@ -11,6 +11,8 @@ SERVER_ADDR = ('192.168.0.103', 41234)
 SRC_PORT = 40000
 DEST_PORT = 41234
 
+lock_socket = threading.Lock()
+
 def clear_last_input_line():
     sys.stdout.write('\x1b[1A')
     sys.stdout.write('\x1b[2K')
@@ -18,7 +20,7 @@ def clear_last_input_line():
 
 def heartbeat_sender(sock):
     while True:
-        time.sleep(3)
+        time.sleep(1)
         formatted_payload = {
             "name": CLIENT_NAME,
             "timestamp": datetime.now().strftime("%I:%M %p"),
@@ -37,26 +39,20 @@ def heartbeat_sender(sock):
         
 def listen_for_messages(sock):
     while True:
-        try:
-            msg = sock.receive()
-            if msg:
-                decoded = msg.decode(errors="ignore").strip()
+        time.sleep(0.1)
+        with lock_socket:
+            try:
+                msg = sock.receive()
+                if msg:
+                    decoded = msg.decode(errors="ignore").strip() 
+                    print(decoded)
 
-                try:
-                    msg_json = json.loads(decoded)
-                    if msg_json.get("type") == "heartbeat":
-                        continue 
-                except json.JSONDecodeError:
-                    pass  
-
-                print(decoded)
-
-        except TimeoutError:
-            print("Kena timeout")
-            continue
-        except Exception as e:
-            print("[CLIENT] Listener error:", e)
-            break
+            except TimeoutError:
+                print("Kena timeout")
+                continue
+            except Exception as e:
+                print("[CLIENT] Listener error:", e)
+                break
 
 
 
