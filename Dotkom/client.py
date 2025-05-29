@@ -1,6 +1,6 @@
 import socket
 import threading
-import sys
+import sys, os
 from datetime import datetime
 import json
 import time
@@ -48,8 +48,24 @@ def listen_for_messages(sock):
             try:
                 msg = sock.receive()
                 if msg:
-                    decoded = msg.decode(errors="ignore").strip() 
-                    print(decoded)
+                    decoded = msg.decode(errors="ignore").strip()
+                    try:
+
+                        msg_json = json.loads(decoded)
+                        name = msg_json.get("name", "unknown")
+                        timestamp = msg_json.get("timestamp", "unknown time")
+                        payload = msg_json.get("payload", "")
+                        formatted_message = f"{name} [{timestamp}]: {payload}"
+
+                        if payload == "KILLNOW":
+                            print("[CLIENT] Received kill command from server, shutting down...")
+                            sock.close()
+                            os._exit(0)
+                        else:
+                            print(formatted_message)
+                    except json.JSONDecodeError:
+                        print("[CLIENT] Invalid JSON:", decoded)
+                
 
             except TimeoutError:
                 print("Kena timeout")
@@ -70,6 +86,7 @@ def main():
     SERVER_ADDR = (args.server_ip, DEST_PORT)
     SRC_PORT = args.client_port
     CLIENT_NAME = args.name
+    password = ""
     
 
     sock = BetterUDPSocket()
@@ -87,20 +104,51 @@ def main():
     listener_thread = threading.Thread(target=listen_for_messages, args=(sock,), daemon=True)
     listener_thread.start()
 
+
+
     while True:
         try:
             message_text = input()
             clear_last_input_line()
-            
+
+     
+
+            # for dc
+            if (message_text == "disconnect"):
+                break
+
+            # for kill/change
+            parts = message_text.strip().split(' ', 1)
+            if len(parts) == 2:
+                first_part, second_part = parts
+            else:
+                first_part = parts[0]
+                second_part = ""
+
+
+            if (first_part == "!change"):
+                if len(parts) > 1:
+                    new_name = second_part
+                    print(f"[CLIENT] Changed name to {new_name}!")
+                    CLIENT_NAME = new_name
+                else:
+                    print("No name provided!")
+
+            if (first_part == '!kill'):
+                if (len(parts) < 2):
+                    print("[CLIENT] Usage: !kill <password>!")
+                    continue
+                password = second_part
+
             formatted_payload = {
                 "name": CLIENT_NAME,
                 "timestamp": datetime.now().strftime("%I:%M %p"),
-                "payload": message_text
+                "payload": message_text,
+                "password" : password
             }
             json_payload = json.dumps(formatted_payload)
             sock.send(json_payload.encode())
-            if message_text == "!disconnect":
-                break
+
         except Exception as e:
             print("[CLIENT] Error:", e)
             continue

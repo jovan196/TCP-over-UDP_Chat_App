@@ -6,9 +6,12 @@ from features.segment import Segment, SYN, ACK, FIN, RECV_BUFFER
 import queue
 import json
 import time
+import os
 
 SRC_PORT = 42234
 TIMEOUT = 5
+
+SERVER_PASSWORD = "ambatheo"
 
 clients = []
 client_lock = threading.Lock()
@@ -29,12 +32,18 @@ def heartbeat_manager(client):
 def queue_payload_adder(name, payload):
     global clients
     timestamp = datetime.now().strftime("%I:%M %p")
-    formatted_message = f"{name} [{timestamp}]: {payload}"
+    formatted_message = {
+        "name": name,
+        "timestamp": timestamp,
+        "type": "message",
+        "payload": payload
+    }
+    json_message = json.dumps(formatted_message)
 
     print("Queueing")
     for client in clients:
         if (client['ip'], client['port']):
-            client['queue'].put(formatted_message)
+            client['queue'].put(json_message)
             print("Queue succeed")
 
 
@@ -50,8 +59,6 @@ def send_queued_messages(client):
             temp_sock.send(msg.encode())
         except Exception as e:
             print(f"[SERVER] Error sending to {(client['ip'], client['port'])}: {e}")
-
-
 
 def handle_receive(sock_obj, client_addr):
     global TIMEOUT
@@ -75,7 +82,32 @@ def handle_receive(sock_obj, client_addr):
                         send_queued_messages(c)
                         return
 
-            if payload == "!disconnect":
+            if payload.startswith("!kill"):
+                # queue_payload_adder(f"SERVER", msg_json.get("password", ""))
+                if msg_json.get("password", "") == SERVER_PASSWORD:
+                    queue_payload_adder(f"SERVER", "[SERVER] Received kill command from {name}, shutting down SERVER...")
+                    queue_payload_adder("SERVER", "KILLNOW")
+                    time.sleep(1)
+
+                    for client in clients:
+                        try:
+                            temp_sock = BetterUDPSocket()
+                            temp_sock.remote_addr = (client['ip'], client['port'])
+                            temp_sock.src_port = SRC_PORT
+                            temp_sock.dest_port = client['port']
+                            temp_sock.close()
+                        except Exception as e:
+                            print(f"[SERVER] Error sending to {(client['ip'], client['port'])}: {e}")
+                    try:
+                        sock_obj.close()
+                    except Exception:
+                        pass
+                    os._exit(0)
+                else:
+                    print(f"[SERVER] Invalid kill password attempt by {name}.")
+                    queue_payload_adder("SERVER", f"[SERVER] {name} attempted to use !kill with an invalid password.")
+                
+            elif payload == "!disconnect":
                 for c in clients:
                     if (c['ip'], c['port']) == client_addr:
                         c['time_out'] = TIMEOUT
@@ -85,7 +117,13 @@ def handle_receive(sock_obj, client_addr):
                 print(f"[SERVER] Client {client_addr} disconnected and removed from list.")
                 # queue_payload_adder("SERVER", f"Client {client_addr} has been disconnected.")
             else:
-                queue_payload_adder(name, payload)
+                if payload.startswith("!"):
+                    queue_payload_adder("SERVER", f"[SERVER] Invalid command!")
+                else:
+                    queue_payload_adder(name, payload)
+
+                
+
 
     except Exception as e:
         print(f"[SERVER] Receive error from {client_addr}: {e}")
