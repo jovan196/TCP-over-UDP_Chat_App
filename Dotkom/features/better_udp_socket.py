@@ -3,14 +3,10 @@ import random
 import select
 import threading
 from .flow_control import *
-from .segment import Segment, SYN, ACK, MAX_PAYLOAD_SIZE, MAX_HEADER_SIZE
+from .segment import Segment, SYN, ACK, RECV_BUFFER
 import time
 
 class BetterUDPSocket:
-    MTU = 128
-    HEADER_SIZE = MAX_HEADER_SIZE
-    PAYLOAD_SIZE = MAX_PAYLOAD_SIZE
-
     def __init__(self, udp_socket=None):
         if udp_socket:
             self.socket = udp_socket
@@ -41,7 +37,7 @@ class BetterUDPSocket:
             # Use select with timeout 0.1 seconds to wait for data
             ready = select.select([self.socket], [], [], 0.1)
             if ready[0]:
-                data, addr = self.socket.recvfrom(128)
+                data, addr = self.socket.recvfrom(RECV_BUFFER)
                 if addr != server_addr:
                     continue
 
@@ -93,7 +89,7 @@ class BetterUDPSocket:
             # Use select with small timeout to check for incoming data
             ready = select.select([sock], [], [], 0.1)
             if ready[0]:
-                data, addr = sock.recvfrom(128)
+                data, addr = sock.recvfrom(RECV_BUFFER)
                 if addr != client_addr:
                     continue  # ignore others
 

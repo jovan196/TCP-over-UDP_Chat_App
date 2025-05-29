@@ -1,8 +1,6 @@
 import threading
 import time
-import select
-from features.segment import Segment, ACK, FIN, MAX_PAYLOAD_SIZE
-
+from features.segment import Segment, ACK, FIN, MAX_PAYLOAD_SIZE, RECV_BUFFER
 
 class GoBackNSender:
     def __init__(self, sock, dest_addr, window_size=4, timeout=0.1):
@@ -11,22 +9,6 @@ class GoBackNSender:
         self.window_size = window_size
         self.timeout = timeout
         self.stop_ack_listener = False
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     def send_data(self, data, src_port, dest_port, seq_start=0):
         # Split data into segments
@@ -48,7 +30,7 @@ class GoBackNSender:
             nonlocal base
             while not self.stop_ack_listener and base < total:
                 try:
-                    ack_data, _ = self.sock.recvfrom(128)
+                    ack_data, _ = self.sock.recvfrom(RECV_BUFFER)
                     ack_seg = Segment.unpack(ack_data)
                     if ack_seg.flags & ACK:
                         ack_num = ack_seg.ack_num
@@ -101,31 +83,6 @@ class GoBackNSender:
         for i in range(20):
             self.sock.sendto(fin_seg.pack(), self.dest_addr)
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 class GoBackNReceiver:
     def __init__(self, sock):
         self.sock = sock
@@ -139,15 +96,15 @@ class GoBackNReceiver:
         # --- 1. Receive all data segments ---
         start_time = time.time()
         timeout_limit = 10
-        try:
-            while True:
+        while True:
+            try:
                 if time.time() - start_time > timeout_limit:
                     raise
                     # raise TimeoutError("Receiver timeout: no data received for 10 seconds")
 
                 try:
                     # self.sock.settimeout(0.1)
-                    data, addr = self.sock.recvfrom(128)
+                    data, addr = self.sock.recvfrom(RECV_BUFFER)
                 except TimeoutError:
                     print("timeout di reeive_data")
                     break
@@ -159,11 +116,9 @@ class GoBackNReceiver:
 
                 if seg.flags & FIN:
                     #send ACK
-                    # print("fin received")
                     for i in range(20):
                         ack_seg = Segment(src_port, dest_port, ack_num=seg.seq_num + 1, flags=ACK)
                         self.sock.sendto(ack_seg.pack(), sender_addr)
-                    # print("ACK for FIN sent")
                     break
 
                 if seg.seq_num == Rn and seg.verify_checksum():
@@ -172,12 +127,13 @@ class GoBackNReceiver:
 
                 ack_seg = Segment(src_port, dest_port, ack_num=Rn, flags=ACK)
                 self.sock.sendto(ack_seg.pack(), sender_addr)
-
-        except TimeoutError as e:
-            print(f"[Receiver] Timeout: {e}")
-        except Exception as e:
-            print(f"[Receiver] Disconnected! Reason: {e}")
-        finally:
-            self.sock.settimeout(None)
+            except TimeoutError as e:
+                print(f"[Receiver] Timeout: {e}")
+                break
+            except Exception as e:
+                # print(f"[Receiver] Disconnected! Reason: {e}")
+                break
+            finally:
+                self.sock.settimeout(None)
 
         return b''.join(received_data)
