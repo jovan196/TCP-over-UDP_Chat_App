@@ -2,7 +2,7 @@ import threading
 import socket
 from datetime import datetime
 from features.better_udp_socket import BetterUDPSocket
-from features.segment import Segment, SYN, ACK, FIN
+from features.segment import Segment, SYN, ACK, FIN, RECV_BUFFER
 import queue
 import json
 import time
@@ -11,14 +11,13 @@ SRC_PORT = 41234
 TIMEOUT = 30
 
 clients = []
+client_lock = threading.Lock()
 
 def heartbeat_manager(client):
     global clients
     while True:
         time.sleep(1)
         client['time_out'] -= 1
-        # print(f"[HB] Timeout for {(client['ip'], client['port'])}: {client['time_out']}")
-
         if client['time_out'] <= 0:
             print(f"[SERVER] Client {(client['ip'], client['port'])} timed out, removing.")
             if client in clients:
@@ -26,7 +25,7 @@ def heartbeat_manager(client):
                 print("found deletion")
             break
 
-def queue_payload_adder(name, payload, sender_addr):
+def queue_payload_adder(name, payload):
     global clients
     timestamp = datetime.now().strftime("%I:%M %p")
     formatted_message = f"{name} [{timestamp}]: {payload}"
@@ -79,14 +78,15 @@ def handle_receive(sock_obj, client_addr):
                 clients = [c for c in clients if (c['ip'], c['port']) != client_addr]
                 print(f"[SERVER] Client {client_addr} disconnected and removed from list.")
             else:
-                queue_payload_adder(name, payload, client_addr)
+                queue_payload_adder(name, payload)
 
     except Exception as e:
         print(f"[SERVER] Receive error from {client_addr}: {e}")
 
-
+SKUY = 0
 
 def main(): 
+    global SKUY
     global TIMEOUT
     main_sock = BetterUDPSocket()
     main_sock.bind(('192.168.0.103', SRC_PORT))
@@ -95,10 +95,10 @@ def main():
 
     while True:
         try:
-            data, client_addr = main_sock.socket.recvfrom(128)
+            data, client_addr = main_sock.socket.recvfrom(RECV_BUFFER)
             seg = Segment.unpack(data)
 
-            if (seg.flags & ACK) or (seg.flags & FIN): # flag avoid spam 4 handshake
+            if (seg.flags & ACK) or (seg.flags & FIN):
                 continue
 
             if seg.flags & SYN:
@@ -124,6 +124,7 @@ def main():
                     'client_isn': client_isn,
                     'dest_port': main_sock.dest_port,
                     'time_out': TIMEOUT,
+                    'sending_payload': False,
                     'queue': queue.Queue()
                 }
 
@@ -131,15 +132,26 @@ def main():
                 print("Client Info List:")
                 for info in clients:
                     print(info)
-                h_beat_thread = threading.Thread(target=heartbeat_manager, args=(client_info,), daemon=True)
-                h_beat_thread.start()
+                threading.Thread(target=heartbeat_manager, args=(client_info,), daemon=True).start()
 
             elif seg.flags == 0:
                 if client_addr not in [(c['ip'],c['port']) for c in clients]:
                     print(f"[SERVER] Unknown sender, starting receive thread: {client_addr}")
-
-                recv_thread = threading.Thread(target=handle_receive, args=(main_sock,client_addr), daemon=True)
-                recv_thread.start()
+                    continue
+                
+                SKUY += 1
+                print(f"skuy : {SKUY} || IP ADDRESS: {client_addr}")
+                for client in clients:
+                    if client['ip'] == client_addr[0] and client['port'] == client_addr[1]:
+                        if client['sending_payload'] == False:
+                            client['sending_payload'] = True
+                            t_receive = threading.Thread(target=handle_receive, args=(main_sock, client_addr), daemon=True)
+                            t_receive.start()
+                            t_receive.join()
+                            client['sending_payload'] = False
+                        else: 
+                            continue
+                            
 
         except Exception as e:
             print(e)

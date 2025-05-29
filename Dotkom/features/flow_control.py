@@ -3,7 +3,7 @@ import time
 from features.segment import Segment, ACK, FIN, MAX_PAYLOAD_SIZE, RECV_BUFFER
 
 class GoBackNSender:
-    def __init__(self, sock, dest_addr, window_size=4, timeout=0.1):
+    def __init__(self, sock, dest_addr, window_size=4, timeout=None):
         self.sock = sock
         self.dest_addr = dest_addr
         self.window_size = window_size
@@ -23,8 +23,8 @@ class GoBackNSender:
         def start_timer():
             return time.time()
 
-        def timer_expired(start):
-            return time.time() - start > self.timeout
+        # def timer_expired(start):
+        #     return time.time() - start > self.timeout
 
         def ack_listener():
             nonlocal base
@@ -46,7 +46,7 @@ class GoBackNSender:
         ack_thread = threading.Thread(target=ack_listener, daemon=True)
         ack_thread.start()
 
-        timeout_limit = 10
+        timeout_limit = 30
         start_time = time.time()
         timer_start = None
 
@@ -60,7 +60,7 @@ class GoBackNSender:
                     if base == next_seq:
                         timer_start = start_timer()
                     next_seq += 1
-                if timer_start and timer_expired(timer_start):
+                if timer_start:
                     for i in range(base, min(base + self.window_size, total)):
                         self.sock.sendto(segments[i].pack(), self.dest_addr)
                     timer_start = start_timer()
@@ -87,7 +87,7 @@ class GoBackNReceiver:
     def __init__(self, sock):
         self.sock = sock
 
-    def receive_data(self, src_port, dest_port, expected_seq=0, timeout=0.1):
+    def receive_data(self, src_port, dest_port, expected_seq=0):
         received_data = []
         Rn = expected_seq
         sender_addr = None
@@ -95,7 +95,7 @@ class GoBackNReceiver:
 
         # --- 1. Receive all data segments ---
         start_time = time.time()
-        timeout_limit = 10
+        timeout_limit = 30
         while True:
             try:
                 if time.time() - start_time > timeout_limit:
