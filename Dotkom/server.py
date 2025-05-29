@@ -9,12 +9,14 @@ import time
 import os
 
 SRC_PORT = 42234
-TIMEOUT = 5
+TIMEOUT = 30
 
 SERVER_PASSWORD = "ambatheo"
 
 clients = []
 client_lock = threading.Lock()
+
+KILLED = False
 
 def heartbeat_manager(client):
     global clients
@@ -48,6 +50,7 @@ def queue_payload_adder(name, payload):
 
 
 def send_queued_messages(client):
+    global clients
     while not client['queue'].empty():
         try:
             msg = client['queue'].get()
@@ -59,9 +62,16 @@ def send_queued_messages(client):
             temp_sock.send(msg.encode())
         except Exception as e:
             print(f"[SERVER] Error sending to {(client['ip'], client['port'])}: {e}")
+    if KILLED:
+        if client in clients:
+            clients.remove(client)
+        if len(clients) == 0:
+            time.sleep(5)
+            os._exit(0)
 
 def handle_receive(sock_obj, client_addr):
     global TIMEOUT
+    global KILLED
     try:
         global clients
         data = sock_obj.receive()
@@ -72,11 +82,18 @@ def handle_receive(sock_obj, client_addr):
             timestamp = msg_json.get("timestamp", "unknown time")
             payload = msg_json.get("payload", "")
 
+            for c in clients:
+                if (c['ip'], c['port']) == client_addr:
+                    if c['name'] is None:
+                        c['name'] = name
+                        queue_payload_adder("SERVER", f"- {name} has joined the chat!")
+
             print(f"{timestamp} | {name} ({client_addr[0]}:{client_addr[1]}) : {payload}")
 
-            if payload == "<heartbeat>":
+            msg_type = msg_json.get("type", "")
+            if payload == "<heartbeat>" and msg_type == "heartbeat":
                 for c in clients:
-                    if (c['ip'], c['port']) == client_addr:
+                    if (c['ip'], c['port']) == client_addr and c.get('name', "") == name:
                         c['time_out'] = TIMEOUT
                         print(f"[SERVER] Heartbeat ACK received from {client_addr}")
                         send_queued_messages(c)
@@ -85,24 +102,9 @@ def handle_receive(sock_obj, client_addr):
             if payload.startswith("!kill"):
                 # queue_payload_adder(f"SERVER", msg_json.get("password", ""))
                 if msg_json.get("password", "") == SERVER_PASSWORD:
+                    KILLED = True
                     queue_payload_adder(f"SERVER", "[SERVER] Received kill command from {name}, shutting down SERVER...")
                     queue_payload_adder("SERVER", "KILLNOW")
-                    time.sleep(1)
-
-                    for client in clients:
-                        try:
-                            temp_sock = BetterUDPSocket()
-                            temp_sock.remote_addr = (client['ip'], client['port'])
-                            temp_sock.src_port = SRC_PORT
-                            temp_sock.dest_port = client['port']
-                            temp_sock.close()
-                        except Exception as e:
-                            print(f"[SERVER] Error sending to {(client['ip'], client['port'])}: {e}")
-                    try:
-                        sock_obj.close()
-                    except Exception:
-                        pass
-                    os._exit(0)
                 else:
                     print(f"[SERVER] Invalid kill password attempt by {name}.")
                     queue_payload_adder("SERVER", f"[SERVER] {name} attempted to use !kill with an invalid password.")
@@ -110,15 +112,17 @@ def handle_receive(sock_obj, client_addr):
             elif payload == "!disconnect":
                 for c in clients:
                     if (c['ip'], c['port']) == client_addr:
-                        c['time_out'] = TIMEOUT
-                        print(f"[SERVER] Heartbeat ACK received from {client_addr}")
-                        send_queued_messages(c)
+                        name = c.get('name', "unknown")
+                        clients.remove(c)
+                        queue_payload_adder("SERVER", f" - {name} has left the chat!")
+                        print(f"[SERVER] Client {client_addr} disconnected and removed from list.")
                         return
-                print(f"[SERVER] Client {client_addr} disconnected and removed from list.")
-                # queue_payload_adder("SERVER", f"Client {client_addr} has been disconnected.")
             else:
                 if payload.startswith("!"):
-                    queue_payload_adder("SERVER", f"[SERVER] Invalid command!")
+                    if payload.startswith("!change") and not payload.startswith("!disconnect") and not payload.startswith("!kill"):
+                        pass
+                    else:
+                        queue_payload_adder("SERVER", f"[SERVER] Invalid command!")
                 else:
                     queue_payload_adder(name, payload)
 
@@ -170,10 +174,12 @@ def main():
                     'dest_port': main_sock.dest_port,
                     'time_out': TIMEOUT,
                     'sending_payload': False,
-                    'queue': queue.Queue()
+                    'queue': queue.Queue(),
+                    'name': None
                 }
 
                 clients.append(client_info)
+
                 print("Client Info List:")
                 for info in clients:
                     print(info)

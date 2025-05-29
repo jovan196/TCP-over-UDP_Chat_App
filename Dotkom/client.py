@@ -61,6 +61,8 @@ def listen_for_messages(sock):
                             print("[CLIENT] Received kill command from server, shutting down...")
                             sock.close()
                             os._exit(0)
+                        elif payload == "<heartbeat>":
+                            continue
                         else:
                             print(formatted_message)
                     except json.JSONDecodeError:
@@ -111,7 +113,8 @@ def main():
             message_text = input()
             clear_last_input_line()
 
-     
+            if not message_text.strip():
+                continue
 
             # for dc
             if (message_text == "disconnect"):
