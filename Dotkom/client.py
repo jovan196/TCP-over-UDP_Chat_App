@@ -6,9 +6,13 @@ import json
 import time
 from features.better_udp_socket import BetterUDPSocket
 
-CLIENT_NAME = "Salawe"  
-SERVER_ADDR = ('127.0.0.1', 42234)
-SRC_PORT = 55000
+import argparse
+
+# CLIENT_NAME = "Salawe"  
+# SERVER_ADDR = ('127.0.0.1', 42234)
+# SRC_PORT = 55000
+
+
 DEST_PORT = 42234
 
 lock_socket = threading.Lock()
@@ -18,7 +22,7 @@ def clear_last_input_line():
     sys.stdout.write('\x1b[2K')
     sys.stdout.flush()
 
-def heartbeat_sender(sock):
+def heartbeat_sender(sock, CLIENT_NAME):
     while True:
         time.sleep(1)
         formatted_payload = {
@@ -57,13 +61,24 @@ def listen_for_messages(sock):
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Chat - Client")
+    parser.add_argument('server_ip', default='127.0.0.1', help = 'Server IP address')
+    parser.add_argument('client_port', type=int, help = 'Client SRC Port')
+    parser.add_argument('--name', required=True, help = "Client display name")
+    args = parser.parse_args()
+
+    SERVER_ADDR = (args.server_ip, DEST_PORT)
+    SRC_PORT = args.client_port
+    CLIENT_NAME = args.name
+    
+
     sock = BetterUDPSocket()
     sock.bind(('0.0.0.0', SRC_PORT))
     print("[CLIENT] Starting handshake...")
     try:
         initial_seq_num = sock.connect(SERVER_ADDR, SRC_PORT, DEST_PORT)
         print("[CLIENT] Handshake success, seq:", initial_seq_num)
-        beat_sender_thread = threading.Thread(target=heartbeat_sender, args=(sock,), daemon=True)
+        beat_sender_thread = threading.Thread(target=heartbeat_sender, args=(sock, CLIENT_NAME), daemon=True)
         beat_sender_thread.start()
     except RuntimeError as e:
         print("[CLIENT] Handshake failed:", e)
@@ -94,3 +109,9 @@ def main():
 
 if __name__ == '__main__':
     main()
+
+# cth: py Dotkom/client.py 127.0.0.1 58000 --name teonardi
+# cth: py Dotkom/client.py 127.0.0.1 55000 --name brigorski
+# cth: py Dotkom/client.py 127.0.0.1 56000 --name abdulnegus
+
+
