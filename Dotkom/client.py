@@ -23,10 +23,16 @@ def hearbeat_sender(sock):
         formatted_payload = {
             "name": CLIENT_NAME,
             "timestamp": datetime.now().strftime("%I:%M %p"),
-            "payload": "<heartbeat>"
+            "type": "heartbeat",
+            "payload": "<heartbeat>",
         }
         json_payload = json.dumps(formatted_payload)
-        sock.send(json_payload.encode())
+        try:
+            sock.send(json_payload.encode())
+        except Exception:
+            continue
+        except TimeoutError:
+            continue
 
         
 def listen_for_messages(sock):
@@ -39,11 +45,8 @@ def listen_for_messages(sock):
                 # Attempt to parse as JSON
                 try:
                     msg_json = json.loads(decoded)
-                    if msg_json.get("type") == "heartbeat":
-                        # Send heartbeat ACK only if it's a heartbeat message
-                        # ack_msg = json.dumps({"type": "heartbeat_ack"}).encode()
-                        # sock.send(ack_msg)
-                        continue  # skip printing heartbeat message
+                    if msg_json.get("type") == "heartbeat" or msg_json.get("payload") == "<heartbeat>":
+                        continue 
                 except json.JSONDecodeError:
                     pass  # Not JSON, process as normal message
 
