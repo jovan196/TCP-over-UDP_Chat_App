@@ -80,7 +80,7 @@ class GoBackNSender:
 
         start_time = time.time()
 
-        for i in range(20):
+        for i in range(60):
             self.sock.sendto(fin_seg.pack(), self.dest_addr)
 
 class GoBackNReceiver:
@@ -116,7 +116,7 @@ class GoBackNReceiver:
 
                 if seg.flags & FIN:
                     #send ACK
-                    for i in range(20):
+                    for i in range(60):
                         ack_seg = Segment(src_port, dest_port, ack_num=seg.seq_num + 1, flags=ACK)
                         self.sock.sendto(ack_seg.pack(), sender_addr)
                     break
