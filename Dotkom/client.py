@@ -76,7 +76,7 @@ class ChatClientGUI:
 
         if message.startswith("!kill "):
             password = message.split(" ", 1)[1]
-            payload = self.create_json_payload(self.CLIENT_NAME, "change_password", password)
+            payload = self.create_json_payload(self.CLIENT_NAME, "kill_server", password)
             self.sock.send(payload.encode())
             return
 

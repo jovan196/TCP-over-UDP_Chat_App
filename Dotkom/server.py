@@ -133,11 +133,8 @@ def handle_receive(sock_obj, client_addr):
                 return
 
             # Client attempt to kill server
-            if payload.startswith("!kill"):
-                payload = msg_json.get("payload", "")
-                parts = payload.split(" ", 1)
-                received_password = parts[1].strip()
-                if received_password == SERVER_PASSWORD:
+            if msg_type == "kill_server":
+                if payload == SERVER_PASSWORD:
                     KILLED = True
                     queue_payload_clients(f"SERVER", "message", "[SERVER] Received kill command from {name}, shutting down SERVER...")
                     queue_payload_clients("SERVER", "terminate_connection", "")
