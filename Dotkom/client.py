@@ -14,6 +14,7 @@ DEST_PORT = 42234
 class ChatClientGUI:
     def __init__(self, root, name, server_ip, client_port):
         self.root = root
+        self.root.resizable(width=False, height=True)
         self.root.configure(bg='#1e1e1e') 
         self.root.title(f"Chatroom - {name}")
         self.CLIENT_NAME = name
@@ -22,7 +23,7 @@ class ChatClientGUI:
         self.sock = BetterUDPSocket()
         self.running = True
 
-        self.placeholder = "Message here bro"
+        self.placeholder = "Type your message here"
         self.setup_ui()
 
         try:
@@ -38,17 +39,95 @@ class ChatClientGUI:
         threading.Thread(target=self.heartbeat_sender, daemon=True).start()
 
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
-
+        
     def setup_ui(self):
-        self.chat_display = scrolledtext.ScrolledText(self.root, state='disabled', wrap=tk.WORD, height=20, bg='#212121', fg='#B0E0E6')
-        self.chat_display.pack(padx=10, pady=10, fill=tk.BOTH, expand=True)
+        style = ttk.Style()
+        style.theme_use('default')
+        style.configure("Dark.Vertical.TScrollbar",
+            gripcount=0,
+            background="#404040",
+            troughcolor="#202020",
+            bordercolor="#202020",
+            arrowcolor="#B0E0E6",
+            relief="flat",
+            borderwidth=0,
+            lightcolor="#404040",
+            darkcolor="#404040",
+            highlightthickness=0
+        )
+        style.map("Dark.Vertical.TScrollbar",
+            background=[("active", "#606060"), ("!active", "#404040")]
+        )
+
+        self.root.grid_rowconfigure(0, weight=1)
+        self.root.grid_columnconfigure(0, weight=1)
+
+        container = tk.Frame(self.root, bg="#212121")
+        container.grid(row=0, column=0, sticky="nsew", padx=10, pady=10)
+        self.root.grid_rowconfigure(0, weight=1)
+        self.root.grid_columnconfigure(0, weight=1)
+
+        self.canvas = tk.Canvas(container, bg="#212121", highlightthickness=0)
+        vscroll = ttk.Scrollbar(
+            container, orient=tk.VERTICAL,
+            style="Dark.Vertical.TScrollbar",
+            command=self.canvas.yview
+        )
+        vscroll.pack(side=tk.RIGHT, fill=tk.Y)
+        self.canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self.canvas.configure(yscrollcommand=vscroll.set)
+
+        self.bubble_frame = tk.Frame(self.canvas, bg="#212121")
+        self.canvas.create_window((0,0), window=self.bubble_frame, anchor="nw")
+
+        def on_configure(event):
+            self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+
+        self.bubble_frame.bind("<Configure>", on_configure)
+        self.bubble_window = self.canvas.create_window(
+            (0, 0),
+            window=self.bubble_frame,
+            anchor="nw",
+            width=self.canvas.winfo_reqwidth()
+        )
+
+        def on_canvas_resize(event):
+            self.canvas.itemconfigure(self.bubble_window, width=event.width)
+            self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+            self.canvas.yview_moveto(1.0)
+
+        self.canvas.bind("<Configure>", on_canvas_resize)
 
         entry_frame = tk.Frame(self.root, bg='#303030')
-        entry_frame.pack(padx=10, pady=(0, 10), fill=tk.X)
+        entry_frame.grid(row=1, column=0, sticky="ew", padx=10, pady=(0,10))
+        self.root.grid_rowconfigure(1, weight=0)
 
-        self.entry = tk.Entry(entry_frame, fg='#C0C0C0', bg='#303030', insertbackground='#B0E0E6')
+        entry_frame = tk.Frame(self.root, bg='#303030')
+        entry_frame.grid(row=1, column=0, sticky="ew", padx=10, pady=(0,10))
+        entry_frame.grid_columnconfigure(0, weight=1)
+
+        self.entry = tk.Entry(
+            entry_frame,
+            fg='#C0C0C0',
+            bg='#303030',
+            insertbackground='#B0E0E6'
+        )
         self.entry.insert(0, self.placeholder)
-        self.entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self.entry.grid(row=0, column=0, sticky="ew", padx=(0,5))
+
+        self.record_btn = tk.Button(
+            entry_frame,
+            text="🎤",
+            width=3,
+            command=self.toggle_recording,
+            bg='#303030',
+            fg='#B0E0E6',
+            activebackground='#505050',
+            activeforeground='#B0E0E6',
+            relief=tk.FLAT,
+            borderwidth=0 
+        )
+        self.record_btn.grid(row=0, column=1)
 
         self.entry.bind("<FocusIn>", self.clear_placeholder)
         self.entry.bind("<FocusOut>", self.add_placeholder)
@@ -58,8 +137,6 @@ class ChatClientGUI:
         self.recognizer = sr.Recognizer()
         self.microphone = sr.Microphone()
 
-        self.record_btn = tk.Button(entry_frame, text="🎤", width=3, command=self.toggle_recording)
-        self.record_btn.pack(side=tk.RIGHT)
 
     def clear_placeholder(self, event):
         if self.entry.get() == self.placeholder:
@@ -102,13 +179,62 @@ class ChatClientGUI:
                 self.record_btn.config(relief=tk.RAISED, text="🎤")
 
     def print_message(self, message, server=False):
-        self.chat_display.configure(state='normal')
-        self.chat_display.insert(tk.END, message + '\n')
         if server:
-            self.chat_display.tag_add('server', 'end-2l', 'end-1l')
-            self.chat_display.tag_config('server', foreground='gray')
-        self.chat_display.configure(state='disabled')
-        self.chat_display.yview(tk.END)
+            text_color, bubble_bg = "#CCCCCC", "#212121"
+            side, justify = "center", "center"
+            name, body, ts = "", message, ""
+        else:
+            try:
+                header, body = message.split("]: ", 1)
+                name, ts = header.split(" [", 1)
+                ts = ts.strip()
+            except ValueError:
+                name, body, ts = "", message, ""
+            if name == self.CLIENT_NAME:
+                text_color, bubble_bg = "#5d5d5d", "#B0E0E6"
+                side, justify = "e", "right"
+            else:
+                text_color, bubble_bg = "#B0E0E6", "#404040"
+                side, justify = "w", "left"
+
+        container = tk.Frame(self.bubble_frame, bg="#212121")
+        padx = (10,2) if side=="w" else (2,10) if side=="e" else 0
+        container.pack(anchor=side, pady=4, padx=padx, fill="x")
+
+        if name:
+            tk.Label(
+                container,
+                text=name,
+                font=("Consolas", 9, "bold"),
+                fg=text_color,
+                bg="#212121"
+            ).pack(anchor=side, padx=8)
+
+        wrap = max(200, int(self.canvas.winfo_width() * 0.6))
+        tk.Label(
+            container,
+            text=body,
+            font=("Consolas", 10),
+            fg=text_color,
+            bg=bubble_bg,
+            wraplength=wrap,
+            justify=justify,
+            padx=8, pady=4
+        ).pack(anchor=side, padx=8)
+
+        if ts:
+            tk.Label(
+                container,
+                text=f"[{ts}]",
+                font=("Consolas", 8),
+                fg=text_color,
+                bg="#212121"
+            ).pack(anchor=side, padx=8, pady=(0,4))
+
+        self.canvas.update_idletasks()
+        self.canvas.yview_moveto(1.0)
+
+
 
     def send_message(self, event=None):
         message = self.entry.get().strip()
@@ -209,41 +335,91 @@ class ChatClientGUI:
 class InitWindow:
     def __init__(self):
         self.window = tk.Tk()
-        self.window.title("Connect to Chat")
-
-        tk.Label(self.window, text="Your Name:").pack()
-        self.name_entry = tk.Entry(self.window)
-        self.name_entry.pack()
-
-        tk.Label(self.window, text="Server IP:").pack()
-        self.ip_entry = tk.Entry(self.window)
-        self.ip_entry.insert(0, "127.0.0.1")
-        self.ip_entry.pack()
-
-        tk.Label(self.window, text="Your Port:").pack()
-        self.port_entry = tk.Entry(self.window)
-        self.port_entry.insert(0, "50000")
-        self.port_entry.pack()
-
-        tk.Button(self.window, text="Connect", command=self.connect).pack(pady=10)
+        self.setup_ui()
         self.window.mainloop()
+
+    def setup_ui(self):
+        self.window.configure(bg='#1e1e1e')
+        self.window.title("Connect to Chat")
+        self.window.minsize(300, 180)
+        self.window.grid_columnconfigure(0, weight=0, pad=10)
+        self.window.grid_columnconfigure(1, weight=0, pad=10)
+
+        lbl_fg = '#B0E0E6'
+        entry_bg = "#404040"
+        entry_fg = '#C0C0C0'
+        font = ('Consolas', 11)
+
+        tk.Label(self.window, text="Your Name:", fg=lbl_fg, bg='#1e1e1e', font=font)\
+            .grid(row=0, column=0, sticky='e', pady=(20, 5))
+        self.name_entry = tk.Entry(
+            self.window,
+            bg=entry_bg, fg=entry_fg,
+            insertbackground=lbl_fg,
+            relief=tk.FLAT, borderwidth=1,
+            width=20,
+            font=font
+        )
+        self.name_entry.grid(row=0, column=1, sticky='w', pady=(20, 5))
+
+        tk.Label(self.window, text="Server IP:", fg=lbl_fg, bg='#1e1e1e', font=font)\
+            .grid(row=1, column=0, sticky='e', pady=5)
+        self.ip_entry = tk.Entry(
+            self.window,
+            bg=entry_bg, fg=entry_fg,
+            insertbackground=lbl_fg,
+            relief=tk.FLAT, borderwidth=1,
+            width=20,
+            font=font
+        )
+        self.ip_entry.insert(0, "127.0.0.1")
+        self.ip_entry.grid(row=1, column=1, sticky='w', pady=5)
+
+        tk.Label(self.window, text="Your Port:", fg=lbl_fg, bg='#1e1e1e', font=font)\
+            .grid(row=2, column=0, sticky='e', pady=5)
+        self.port_entry = tk.Entry(
+            self.window,
+            bg=entry_bg, fg=entry_fg,
+            insertbackground=lbl_fg,
+            relief=tk.FLAT, borderwidth=1,
+            width=20,
+            font=font
+        )
+        self.port_entry.insert(0, "50000")
+        self.port_entry.grid(row=2, column=1, sticky='w', pady=5)
+
+        btn_fg = '#212121'
+        btn_bg = '#B0E0E6'
+        self.connect_btn = tk.Button(
+            self.window,
+            text="Connect",
+            command=self.connect,
+            bg=btn_bg, fg=btn_fg,
+            activebackground='#90CDF4',
+            activeforeground=btn_fg,
+            relief=tk.FLAT, borderwidth=0,
+            font=('Consolas', 12, 'bold')
+        )
+        self.connect_btn.grid(row=3, column=0, columnspan=2,
+                              pady=(15, 20), ipadx=10, ipady=3)
 
     def connect(self):
         name = self.name_entry.get().strip()
-        ip = self.ip_entry.get().strip() or "127.0.0.1"
-        try:
-            port = int(self.port_entry.get())
-        except ValueError:
-            messagebox.showerror("Invalid Port", "Port must be a number.")
-            return
+        ip   = self.ip_entry.get().strip()
+        port = self.port_entry.get().strip()
 
         if not name:
             messagebox.showerror("Missing Name", "Please enter your name.")
             return
+        try:
+            port = int(port)
+        except ValueError:
+            messagebox.showerror("Invalid Port", "Port must be a number.")
+            return
 
         self.window.destroy()
         root = tk.Tk()
-        ChatClientGUI(root, name, ip, port)
+        ChatClientGUI(root, name, ip or "127.0.0.1", port)
         root.mainloop()
 
 
