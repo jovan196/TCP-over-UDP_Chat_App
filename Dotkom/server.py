@@ -23,6 +23,7 @@ def heartbeat_manager(client):
     while True:
         time.sleep(1)
         client['time_out'] -= 1
+        print(client['time_out'])
         if client['time_out'] <= 0:
             print(f"[SERVER] Client {(client['ip'], client['port'])} timed out, removing.")
             if client in clients:

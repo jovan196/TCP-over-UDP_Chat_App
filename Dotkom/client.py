@@ -67,8 +67,6 @@ def listen_for_messages(sock):
                             print(formatted_message)
                     except json.JSONDecodeError:
                         print("[CLIENT] Invalid JSON:", decoded)
-                
-
             except TimeoutError:
                 print("Kena timeout")
                 continue
