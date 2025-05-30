@@ -1,171 +1,194 @@
-import socket
+import tkinter as tk
+from tkinter import messagebox, scrolledtext
 import threading
-import sys, os
-from datetime import datetime
 import json
 import time
+from datetime import datetime
+import os
 from features.better_udp_socket import BetterUDPSocket
-import argparse
 
-# GLOBAL VARIABLES
 DEST_PORT = 42234
-lock_socket = threading.Lock()
 
-# UI purpose
-def clear_last_input_line():
-    sys.stdout.write('\x1b[1A')
-    sys.stdout.write('\x1b[2K')
-    sys.stdout.flush()
+class ChatClientGUI:
+    def __init__(self, root, name, server_ip, client_port):
+        self.root = root
+        self.root.title(f"Chatroom - {name}")
+        self.CLIENT_NAME = name
+        self.SERVER_ADDR = (server_ip, DEST_PORT)
+        self.SRC_PORT = client_port
+        self.sock = BetterUDPSocket()
+        self.running = True
 
-# Json payload formatted
-def create_json_payload(name, msg_type, payload):
-    message = {
-        "name": name,
-        "type": msg_type,
-        "payload": payload,
-    }
-    return json.dumps(message)
+        self.setup_ui()
 
-# Heartbeat thread sender
-def heartbeat_sender(sock, CLIENT_NAME):
-    while True:
-        time.sleep(1)
-        formatted_payload = create_json_payload(CLIENT_NAME, "heartbeat", "")
         try:
-            sock.send(formatted_payload.encode())
-        except Exception:
-            print("Exception, heartbeat_sender client.py")
-            continue
-        except TimeoutError:
-            print("Time out, heartbeat_sender client.py")
-            continue
+            self.sock.bind(("0.0.0.0", self.SRC_PORT))
+            self.sock.connect(self.SERVER_ADDR, self.SRC_PORT, DEST_PORT)
+            self.print_message(f"[CLIENT] Handshake successful. Connected as '{name}'.", server=True)
+        except Exception as e:
+            messagebox.showerror("Connection Failed", str(e))
+            self.root.destroy()
+            return
 
-# Listen for incoming message from server (thread)
-def listen_for_messages(sock):
-    while True:
-        time.sleep(0.1)
-        with lock_socket:
+        threading.Thread(target=self.listen_for_messages, daemon=True).start()
+        threading.Thread(target=self.heartbeat_sender, daemon=True).start()
+
+        self.root.protocol("WM_DELETE_WINDOW", self.on_close)
+
+    def setup_ui(self):
+        self.chat_display = scrolledtext.ScrolledText(self.root, state='disabled', wrap=tk.WORD, height=20)
+        self.chat_display.pack(padx=10, pady=10, fill=tk.BOTH, expand=True)
+
+        self.entry = tk.Entry(self.root)
+        self.entry.pack(padx=10, pady=(0, 10), fill=tk.X)
+        self.entry.bind("<Return>", self.send_message)
+
+    def print_message(self, message, server=False):
+        self.chat_display.configure(state='normal')
+        self.chat_display.insert(tk.END, message + '\n')
+        if server:
+            self.chat_display.tag_add('server', 'end-2l', 'end-1l')
+            self.chat_display.tag_config('server', foreground='gray')
+        self.chat_display.configure(state='disabled')
+        self.chat_display.yview(tk.END)
+
+    def send_message(self, event=None):
+        message = self.entry.get().strip()
+        self.entry.delete(0, tk.END)
+
+        if not message:
+            return
+
+        if message == "!disconnect":
+            payload = self.create_json_payload(self.CLIENT_NAME, "disconnect", "")
+            self.sock.send(payload.encode())
+            self.sock.close()
+            self.root.quit()
+            os._exit(0)
+            return
+
+        if message.startswith("!change "):
+            new_name = message.split(" ", 1)[1]
+            if new_name:
+                self.CLIENT_NAME = new_name
+                self.print_message(f"[CLIENT] Changed name to {new_name}.", server=True)
+            return
+
+        if message.startswith("!kill "):
+            password = message.split(" ", 1)[1]
+            payload = self.create_json_payload(self.CLIENT_NAME, "change_password", password)
+            self.sock.send(payload.encode())
+            return
+
+        # Regular message
+        payload = self.create_json_payload(self.CLIENT_NAME, "message", message)
+        self.sock.send(payload.encode())
+
+    def create_json_payload(self, name, msg_type, payload):
+        return json.dumps({
+            "name": name,
+            "type": msg_type,
+            "payload": payload,
+        })
+
+    def heartbeat_sender(self):
+        while self.running:
+            time.sleep(1)
+            payload = self.create_json_payload(self.CLIENT_NAME, "heartbeat", "")
             try:
-                msg = sock.receive()
-                decoded = msg.decode(errors="ignore").strip()
-                if not decoded:
+                self.sock.send(payload.encode())
+            except:
+                continue
+
+    def listen_for_messages(self):
+        while self.running:
+            time.sleep(0.1)
+
+            try:
+                msg = self.sock.receive()
+                if not msg:
                     continue
-            
-                # Decode json
-                msg_json = json.loads(decoded)
+                
+                msg_json = json.loads(msg.decode().strip())
                 name = msg_json.get("name")
                 msg_type = msg_json.get("type")
-                timestamp = msg_json.get("timestamp")
+                timestamp = msg_json.get("timestamp", datetime.now().strftime("%I:%M %p"))
                 payload = msg_json.get("payload")
-                formatted_message = f"{name} [{timestamp}]: {payload}"
 
-                # Server force disconnect client
                 if msg_type == "terminate_connection":
-                    print("[CLIENT] Server dead , BABAY!")
-                    sock.close()
+                    self.print_message("[CLIENT] Server disconnected you!", server=True)
+                    self.sock.close()
+                    self.root.quit()
+                    time.sleep(3)
                     os._exit(0)
+                    return
 
-                # Server kick client because AFK :(
-                if msg_type == "terminate_afk":
-                    print("[CLIENT] YOU AFK too long lAA!!")
-                    sock.close()
+                elif msg_type == "terminate_afk":
+                    self.print_message("[CLIENT] You were AFK too long!", server=True)
+                    self.sock.close()
+                    self.root.quit()
+                    time.sleep(3)
                     os._exit(0)
+                    return
 
-                # Message from server
                 else:
-                    print(formatted_message)
+                    formatted = f"{name} [{timestamp}]: {payload}"
+                    self.print_message(formatted)
 
-            except TimeoutError:
-                print("Timeout, Listen_for_message client.py ")
+            except Exception as e:
                 continue
-            except Exception:
-                print("Exception, Listen_for_message client.py")
-                break
 
-def main():
-    parser = argparse.ArgumentParser(description="Chat - Client")
-    parser.add_argument('server_ip', default='127.0.0.1', help = 'Server IP address')
-    parser.add_argument('client_port', type=int, help = 'Client SRC Port')
-    parser.add_argument('--name', required=True, help = "Client display name")
-    args = parser.parse_args()
-
-    SERVER_ADDR = (args.server_ip, DEST_PORT)
-    SRC_PORT = args.client_port
-    CLIENT_NAME = args.name
-
-    # Handshake -> connection
-    sock = BetterUDPSocket()
-    sock.bind(('0.0.0.0', SRC_PORT))
-    print("[CLIENT] Starting handshake...")
-    try:
-        initial_seq_num = sock.connect(SERVER_ADDR, SRC_PORT, DEST_PORT)
-        print("[CLIENT] Handshake success, seq:", initial_seq_num)
-        beat_sender_thread = threading.Thread(target=heartbeat_sender, args=(sock, CLIENT_NAME), daemon=True)
-        beat_sender_thread.start()
-    except RuntimeError as e:
-        print("[CLIENT] Handshake failed:", e)
-        return
-
-    # Listen incomming messages from server
-    listener_thread = threading.Thread(target=listen_for_messages, args=(sock,), daemon=True)
-    listener_thread.start()
-
-    while True:
+    def on_close(self):
         try:
-            # Input paylaod
-            message_text = input()
-            clear_last_input_line()
-
-            if not message_text.strip():
-                continue
-
-            # Client disconnect manually
-            if (message_text == "!disconnect"):
-                json_payload = create_json_payload(CLIENT_NAME, "disconnect", "")
-                sock.send(json_payload.encode())
-                break
-
-            # Client kill server / change name
-            parts = message_text.strip().split(' ', 1)
-            if len(parts) == 2:
-                first_part, second_part = parts
-            else:
-                first_part = parts[0]
-                second_part = ""
-
-            # Client changing name
-            if (first_part == "!change"):
-                if len(parts) > 1:
-                    new_name = second_part
-                    print(f"[CLIENT] Changed name to {new_name}!")
-                    CLIENT_NAME = new_name
-                else:
-                    print("No name provided!")
-                continue
-
-            # Client kills server
-            if (first_part == '!kill'):
-                if (len(parts) < 2):
-                    print("[CLIENT] Usage: !kill <password>!")
-                    continue
-                password = second_part
-                formatted_json_payload = create_json_payload(CLIENT_NAME, "change_password", password)
-
-            # Client send normmal message
-            formatted_json_payload = create_json_payload(CLIENT_NAME, "message", message_text)
-            sock.send(formatted_json_payload.encode())
-
-        except Exception as e:
-            print("[CLIENT] Error:", e)
-            continue
-
-    sock.close()
-
-if __name__ == '__main__':
-    main()
-
-# cth: python Dotkom/client.py 127.0.0.1 58600 --name teonardi
-# cth: python Dotkom/client.py 127.0.0.1 55090 --name brigorski
-# cth: python Dotkom/client.py 127.0.0.1 56060 --name abdulnegus
+            payload = self.create_json_payload(self.CLIENT_NAME, "disconnect", "")
+            self.sock.send(payload.encode())
+        except:
+            pass
+        self.running = False
+        self.sock.close()
+        self.root.quit()
 
 
+class InitWindow:
+    def __init__(self):
+        self.window = tk.Tk()
+        self.window.title("Connect to Chat")
+
+        tk.Label(self.window, text="Your Name:").pack()
+        self.name_entry = tk.Entry(self.window)
+        self.name_entry.pack()
+
+        tk.Label(self.window, text="Server IP:").pack()
+        self.ip_entry = tk.Entry(self.window)
+        self.ip_entry.insert(0, "127.0.0.1")
+        self.ip_entry.pack()
+
+        tk.Label(self.window, text="Your Port:").pack()
+        self.port_entry = tk.Entry(self.window)
+        self.port_entry.insert(0, "50000")
+        self.port_entry.pack()
+
+        tk.Button(self.window, text="Connect", command=self.connect).pack(pady=10)
+        self.window.mainloop()
+
+    def connect(self):
+        name = self.name_entry.get().strip()
+        ip = self.ip_entry.get().strip() or "127.0.0.1"
+        try:
+            port = int(self.port_entry.get())
+        except ValueError:
+            messagebox.showerror("Invalid Port", "Port must be a number.")
+            return
+
+        if not name:
+            messagebox.showerror("Missing Name", "Please enter your name.")
+            return
+
+        self.window.destroy()
+        root = tk.Tk()
+        ChatClientGUI(root, name, ip, port)
+        root.mainloop()
+
+
+if __name__ == "__main__":
+    InitWindow()

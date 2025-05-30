@@ -120,9 +120,13 @@ def handle_receive(sock_obj, client_addr):
             if client['name'] is None:
                 client['name'] = name
                 queue_payload_clients("SERVER", "message", f"- {name} has joined the chat!")
+                return
 
             # Client send heartbeat
             if msg_type == "heartbeat":
+                if client['name'] is not None:
+                    client['name'] = name
+
                 client['time_out'] = TIMEOUT
                 print(f"[SERVER] Heartbeat ACK received from {client_addr}")
                 send_queued_messages(client_addr)
@@ -200,6 +204,8 @@ def main():
                     'afk_countdown': 0
                 }
                 clients[client_addr] = client_info
+                queue_payload_single_client(client_addr, "SERVER", "message", f"- ({len(clients.keys())} Online Users)")
+
 
                 # Heartbeat countdown
                 threading.Thread(target=heartbeat_countdown, args=(client_addr,), daemon=True).start()
