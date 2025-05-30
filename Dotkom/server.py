@@ -23,13 +23,24 @@ def heartbeat_manager(client):
     while True:
         time.sleep(1)
         client['time_out'] -= 1
-        print(client['time_out'])
+
+        afk_seconds = time.time() - client.get('last_active', 0)
+
         if client['time_out'] <= 0:
             print(f"[SERVER] Client {(client['ip'], client['port'])} timed out, removing.")
             if client in clients:
                 clients.remove(client)
                 print("found deletion")
-                queue_payload_adder("SERVER", f"Client {client['ip']} timed out and has been removed.")
+                
+                display_name = client.get('name', "") or f"{client['ip']}:{client['port']}"
+                queue_payload_adder("SERVER", f"Client {display_name} timed out and has been removed.")
+            break
+        elif afk_seconds > TIMEOUT:
+            print(f"[SERVER] Client {(client['ip'], client['port'])} is AFK (>30s), removing.")
+            if client in clients:
+                clients.remove(client)
+                display_name = client.get('name', "") or f"{client['ip']}:{client['port']}"
+                queue_payload_adder("SERVER", f"Client {display_name} was AFK and has been removed.")
             break
 
 def queue_payload_adder(name, payload):
@@ -91,6 +102,7 @@ def handle_receive(sock_obj, client_addr):
 
             print(f"{timestamp} | {name} ({client_addr[0]}:{client_addr[1]}) : {payload}")
 
+
             msg_type = msg_json.get("type", "")
             if payload == "<heartbeat>" and msg_type == "heartbeat":
                 for c in clients:
@@ -99,6 +111,11 @@ def handle_receive(sock_obj, client_addr):
                         print(f"[SERVER] Heartbeat ACK received from {client_addr}")
                         send_queued_messages(c)
                         return
+            else:
+                for c in clients:
+                    if (c['ip'], c['port']) == client_addr:
+                        c['last_active'] = time.time()
+
 
             if payload.startswith("!kill"):
                 # queue_payload_adder(f"SERVER", msg_json.get("password", ""))
@@ -176,7 +193,8 @@ def main():
                     'time_out': TIMEOUT,
                     'sending_payload': False,
                     'queue': queue.Queue(),
-                    'name': None
+                    'name': None,
+                    'last_active': time.time()
                 }
 
                 clients.append(client_info)
