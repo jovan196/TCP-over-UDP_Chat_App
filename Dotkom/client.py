@@ -1,4 +1,5 @@
 import tkinter as tk
+from tkinter import ttk
 from tkinter import messagebox, scrolledtext
 import threading
 import json
@@ -6,12 +7,14 @@ import time
 from datetime import datetime
 import os
 from features.better_udp_socket import BetterUDPSocket
+import speech_recognition as sr
 
 DEST_PORT = 42234
 
 class ChatClientGUI:
     def __init__(self, root, name, server_ip, client_port):
         self.root = root
+        self.root.configure(bg='#1e1e1e') 
         self.root.title(f"Chatroom - {name}")
         self.CLIENT_NAME = name
         self.SERVER_ADDR = (server_ip, DEST_PORT)
@@ -19,6 +22,7 @@ class ChatClientGUI:
         self.sock = BetterUDPSocket()
         self.running = True
 
+        self.placeholder = "Message here bro"
         self.setup_ui()
 
         try:
@@ -36,12 +40,66 @@ class ChatClientGUI:
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
 
     def setup_ui(self):
-        self.chat_display = scrolledtext.ScrolledText(self.root, state='disabled', wrap=tk.WORD, height=20)
+        self.chat_display = scrolledtext.ScrolledText(self.root, state='disabled', wrap=tk.WORD, height=20, bg='#212121', fg='#B0E0E6')
         self.chat_display.pack(padx=10, pady=10, fill=tk.BOTH, expand=True)
 
-        self.entry = tk.Entry(self.root)
-        self.entry.pack(padx=10, pady=(0, 10), fill=tk.X)
+        entry_frame = tk.Frame(self.root, bg='#303030')
+        entry_frame.pack(padx=10, pady=(0, 10), fill=tk.X)
+
+        self.entry = tk.Entry(entry_frame, fg='#C0C0C0', bg='#303030', insertbackground='#B0E0E6')
+        self.entry.insert(0, self.placeholder)
+        self.entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+        self.entry.bind("<FocusIn>", self.clear_placeholder)
+        self.entry.bind("<FocusOut>", self.add_placeholder)
         self.entry.bind("<Return>", self.send_message)
+
+        self.is_recording = False
+        self.recognizer = sr.Recognizer()
+        self.microphone = sr.Microphone()
+
+        self.record_btn = tk.Button(entry_frame, text="🎤", width=3, command=self.toggle_recording)
+        self.record_btn.pack(side=tk.RIGHT)
+
+    def clear_placeholder(self, event):
+        if self.entry.get() == self.placeholder:
+            self.entry.delete(0, tk.END)
+            self.entry.config(fg='#B0E0E6')
+
+    def add_placeholder(self, event):
+        if not self.entry.get():
+            self.entry.insert(0, self.placeholder)
+            self.entry.config(fg='#C0C0C0')
+
+
+    def toggle_recording(self):
+        if self.is_recording:
+            self.is_recording = False
+            self.record_btn.config(relief=tk.RAISED, text="🎤")
+        else:
+            self.is_recording = True
+            self.record_btn.config(relief=tk.SUNKEN, text="⏹️")
+            threading.Thread(target=self.record_voice, daemon=True).start()
+
+    def record_voice(self):
+        with self.microphone as source:
+            self.print_message("[CLIENT] Listening...", server=True)
+            self.recognizer.adjust_for_ambient_noise(source)
+            try:
+                audio = self.recognizer.listen(source, timeout=5)
+                text = self.recognizer.recognize_google(audio)
+                self.entry.delete(0, tk.END)
+                self.entry.insert(0, text)
+                self.clear_placeholder(None)
+            except sr.WaitTimeoutError:
+                self.print_message("[CLIENT] Listening timed out.", server=True)
+            except sr.UnknownValueError:
+                self.print_message("[CLIENT] Could not understand audio.", server=True)
+            except sr.RequestError as e:
+                self.print_message(f"[CLIENT] Speech service error: {e}", server=True)
+            finally:
+                self.is_recording = False
+                self.record_btn.config(relief=tk.RAISED, text="🎤")
 
     def print_message(self, message, server=False):
         self.chat_display.configure(state='normal')
@@ -80,7 +138,6 @@ class ChatClientGUI:
             self.sock.send(payload.encode())
             return
 
-        # Regular message
         payload = self.create_json_payload(self.CLIENT_NAME, "message", message)
         self.sock.send(payload.encode())
 
