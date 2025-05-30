@@ -53,7 +53,7 @@ class GoBackNSender:
         try:
             while base < total:
                 if time.time() - start_time > timeout_limit:
-                    raise TimeoutError("Sending window timeout exceeded 10 seconds")
+                    raise TimeoutError("Sending window timeout exceeded 30 seconds")
                 
                 while next_seq < base + self.window_size and next_seq < total:
                     self.sock.sendto(segments[next_seq].pack(), self.dest_addr)
@@ -100,7 +100,7 @@ class GoBackNReceiver:
             try:
                 if time.time() - start_time > timeout_limit:
                     raise
-                    # raise TimeoutError("Receiver timeout: no data received for 10 seconds")
+                    # raise TimeoutError("Receiver timeout: no data received for 30 seconds")
 
                 try:
                     # self.sock.settimeout(0.1)

@@ -21,7 +21,7 @@ class BetterUDPSocket:
     def connect(self, server_addr, src_port, dest_port):
         x = random.randint(0, 2**32 - 1)
         syn_seg = Segment(src_port, dest_port, seq_num=x, flags=SYN)
-        total_timeout = 10
+        total_timeout = 30
         retransmit_interval = 0.5
         start_time = time.time()
         last_sent = 0
@@ -64,7 +64,7 @@ class BetterUDPSocket:
 
     def listen(self, sock, port, client_addr, syn_seg, result_queue):
         self.src_port = port
-        total_timeout = 10
+        total_timeout = 30
         retransmit_interval = 0.5
 
         client_isn = syn_seg.seq_num
