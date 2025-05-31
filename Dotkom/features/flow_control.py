@@ -23,9 +23,6 @@ class GoBackNSender:
         def start_timer():
             return time.time()
 
-        # def timer_expired(start):
-        #     return time.time() - start > self.timeout
-
         def ack_listener():
             nonlocal base
             while not self.stop_ack_listener and base < total:
@@ -74,7 +71,6 @@ class GoBackNSender:
         ack_thread.join()
 
         # --- Mutual FIN-ACK ---
-        # print("data sent, start sending FIN")
         fin_seq = segments[-1].seq_num + len(segments[-1].payload) if segments else seq_start
         fin_seg = Segment(src_port, dest_port, seq_num=fin_seq, flags=FIN)
 
@@ -91,7 +87,6 @@ class GoBackNReceiver:
         received_data = []
         Rn = expected_seq
         sender_addr = None
-        # self.sock.settimeout(timeout)
 
         # --- 1. Receive all data segments ---
         start_time = time.time()
@@ -100,10 +95,8 @@ class GoBackNReceiver:
             try:
                 if time.time() - start_time > timeout_limit:
                     raise
-                    # raise TimeoutError("Receiver timeout: no data received for 30 seconds")
 
                 try:
-                    # self.sock.settimeout(0.1)
                     data, addr = self.sock.recvfrom(RECV_BUFFER)
                 except TimeoutError:
                     print("timeout di reeive_data")
@@ -131,7 +124,6 @@ class GoBackNReceiver:
                 print(f"[Receiver] Timeout: {e}")
                 break
             except Exception as e:
-                # print(f"[Receiver] Disconnected! Reason: {e}")
                 break
             finally:
                 self.sock.settimeout(None)

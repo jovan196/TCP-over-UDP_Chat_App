@@ -34,7 +34,6 @@ class BetterUDPSocket:
                 self.socket.sendto(syn_seg.pack(), server_addr)
                 last_sent = current_time
 
-            # Use select with timeout 0.1 seconds to wait for data
             ready = select.select([self.socket], [], [], 0.1)
             if ready[0]:
                 data, addr = self.socket.recvfrom(RECV_BUFFER)
@@ -76,7 +75,7 @@ class BetterUDPSocket:
         )
 
         start_ack_time = time.time()
-        last_sent = 0  # track last SYN-ACK sent time
+        last_sent = 0 
 
         while True:
             current_time = time.time()
@@ -86,12 +85,11 @@ class BetterUDPSocket:
                 sock.sendto(synack_seg.pack(), client_addr)
                 last_sent = current_time
 
-            # Use select with small timeout to check for incoming data
             ready = select.select([sock], [], [], 0.1)
             if ready[0]:
                 data, addr = sock.recvfrom(RECV_BUFFER)
                 if addr != client_addr:
-                    continue  # ignore others
+                    continue 
 
                 ack_seg = Segment.unpack(data)
                 if (ack_seg.flags & ACK) and ack_seg.ack_num == y + 1:
