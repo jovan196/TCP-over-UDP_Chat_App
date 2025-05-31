@@ -12,13 +12,13 @@ import speech_recognition as sr
 DEST_PORT = 42234
 
 class ChatClientGUI:
-    def __init__(self, root, name, server_ip, client_port):
+    def __init__(self, root, name, server_ip, client_port, dest_port=DEST_PORT):
         self.root = root
         self.root.resizable(width=False, height=True)
         self.root.configure(bg='#1e1e1e') 
         self.root.title(f"Chatroom - {name}")
         self.CLIENT_NAME = name
-        self.SERVER_ADDR = (server_ip, DEST_PORT)
+        self.SERVER_ADDR = (server_ip, dest_port)
         self.SRC_PORT = client_port
         self.sock = BetterUDPSocket()
         self.running = True
@@ -28,7 +28,7 @@ class ChatClientGUI:
 
         try:
             self.sock.bind(("0.0.0.0", self.SRC_PORT))
-            self.sock.connect(self.SERVER_ADDR, self.SRC_PORT, DEST_PORT)
+            self.sock.connect(self.SERVER_ADDR, self.SRC_PORT, dest_port)
             self.print_message(f"[CLIENT] Handshake successful. Connected as '{name}'.", server=True)
         except Exception as e:
             messagebox.showerror("Connection Failed", str(e))
@@ -405,7 +405,7 @@ class InitWindow:
 
     def connect(self):
         name = self.name_entry.get().strip()
-        ip   = self.ip_entry.get().strip()
+        ip_port = self.ip_entry.get().strip()
         port = self.port_entry.get().strip()
 
         if not name:
@@ -417,9 +417,27 @@ class InitWindow:
             messagebox.showerror("Invalid Port", "Port must be a number.")
             return
 
+        # --- Domain/IP:PORT resolution ---
+        import socket
+        if ':' in ip_port:
+            ip, dest_port = ip_port.rsplit(':', 1)
+            try:
+                dest_port = int(dest_port)
+            except ValueError:
+                messagebox.showerror("Invalid Port", f"Port in server address must be a number: {dest_port}")
+                return
+        else:
+            ip = ip_port
+            dest_port = 42234  # Default DEST_PORT
+        try:
+            resolved_ip = socket.gethostbyname(ip or "127.0.0.1")
+        except Exception as e:
+            messagebox.showerror("Invalid Server Address", f"Could not resolve address: {ip}\n{e}")
+            return
+
         self.window.destroy()
         root = tk.Tk()
-        ChatClientGUI(root, name, ip or "127.0.0.1", port)
+        ChatClientGUI(root, name, resolved_ip, int(port), dest_port)
         root.mainloop()
 
 
