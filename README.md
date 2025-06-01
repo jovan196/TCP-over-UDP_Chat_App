@@ -4,7 +4,8 @@
    <img width=100% src="https://capsule-render.vercel.app/api?type=waving&height=300&color=0:FF5733,25:FFC300,75:DAF7A6,100:C70039&text=Dotkom&fontColor=EDE8DC" />
 </div>
 
-Aplikasi live-chat yang mensimulasikan koneksi TCP over UDP, dengan GUI berbasis **Tkinter** dan server Python.
+### Aplikasi live-chat yang mensimulasikan koneksi TCP over UDP, dengan GUI berbasis **Tkinter** dan server Python.
+
 <br>
 <b>Dikembangkan dengan ❤️ untuk Lab Sister </b>
 
@@ -44,38 +45,34 @@ Aplikasi live-chat yang mensimulasikan koneksi TCP over UDP, dengan GUI berbasis
 ### Langkah Awal
 
 1. Pastikan terminal sudah berada pada root direktori (tugas-besar-if2230-jaringan-komputer-dotkom/)
-2. Masuk ke Folder Dotkom:
+
+## Install Dependencies & Virtual Environment
+
+### Run di jaringan lokal (2 komputer dalam 1 jaringan LAN)
+
+1. **Virtual Environment**:
 
 ```bash
-cd Dotkom
+uv venv .venv
+uv pip install -e .
 ```
 
-### Install Dependencies
+2. **Server (Buka terminal baru - ctrl-shift-f5)**:
 
 ```bash
-pip install SpeechRecognition
-pip install pyaudio
+source .venv/Scripts/activate
+python dotkom/server.py
 ```
 
-> **Di Windows**: kalau `pip install pyaudio` gagal, download `.whl` dari [https://github.com/dev-jam/opensesame_plugin_installer/blob/master/PyAudio-0.2.11-cp311-cp311-win_amd64.whl].
+3. **Client (Buka terminal baru - ctrl-shift-f5)**:
 
----
+```bash
+source .venv/Scripts/activate
+python dotkom/client.py
+```
 
-## Run di jaringan lokal (2 komputer dalam 1 jaringan LAN)
-
-1. **Server**:
-
-    ```bash
-    python server.py  # mendengarkan di 0.0.0.0:42234/udp
-    ```
-
-2. **Client**:
-
-    ```bash
-    python client.py
-    ```
-
-    Di GUI, masukkan:
+4. **GUI**
+   Di GUI, masukkan:
 
     - _Your Name_: misal `Budi`
     - _Server IP_: alamat IP tempat server dijalankan, misal `192.168.1.42` atau `127.0.0.1` jika server dan client dijalankan di komputer yang sama.
@@ -90,13 +87,15 @@ pip install pyaudio
 
 1. Run script PowerShell (Windows) untuk run pinggy.exe sebagai tunnel:
 
-    ```bash
+    ```sh
+    --open di powershell
     ./port_forwarding.ps1
     ```
 
     Atau jika menggunakan Linux (WSL), run perintah berikut di terminal:
 
-    ```bash
+    ```sh
+    --open di powershell
     pinggy -p 443 -R0:127.0.0.1:42234 TE5L4FmeNFw+udp@free.pinggy.io
     ```
 
@@ -120,21 +119,42 @@ Di GUI, masukkan:
 
 -   `!disconnect` → Keluar chat.
 -   `!change <namaBaru>` → Ganti nama tampilan.
--   `!kill <password>` → Matikan server jika password benar.
+-   `!kill <password>` → Matikan server jika password benar (ambatheo).
 
 ---
 
 ## Struktur Folder
 
 ```
-.
-├── client.py             # GUI Tkinter
-├── server.py             # Server UDP + logika heartbeat
-├── features/             # Kode lapisan protokol
-│   ├── better_udp_socket.py  # Handshake & utilitas socket
-│   ├── flow_control.py       # Go-Back-N sender/receiver
-│   └── segment.py            # Format header (SRC/DST/SEQ/ACK/...)
-└── README.md             # Readme
+tugas-besar-if2230-jaringan-komputer-dotkom/
+├── .gitignore
+├── LICENSE.md
+├── pyproject.toml
+├── README.md
+├── Dotkom/
+│   ├── client.py
+│   ├── pinggy
+│   ├── pinggy.exe
+│   ├── port_forwarding.ps1
+│   ├── readme.md
+│   ├── server.py
+│   └── features/
+│       ├── better_udp_socket.py
+│       ├── flow_control.py
+│       ├── segment.py
+│       └── __pycache__/
+│           ├── better_udp_socket.cpython-311.pyc
+│           ├── better_udp_socket.cpython-313.pyc
+│           ├── flow_control.cpython-311.pyc
+│           ├── flow_control.cpython-313.pyc
+│           ├── segment.cpython-311.pyc
+│           └── segment.cpython-313.pyc
+├── dotkom.egg-info/
+│   ├── dependency_links.txt
+│   ├── PKG-INFO
+│   ├── requires.txt
+│   ├── SOURCES.txt
+│   └── top_level.txt
 ```
 
 ---
@@ -178,12 +198,10 @@ Di GUI, masukkan:
 | 13523141 | Jovandra Otniel Pangalambok Siregar |
 | 13523142 | Nathanael Rachmat                   |
 | 13523148 | Andrew Tedjapratama                 |
-| 13523154 | Theo Kurniady                       |
+| 13523154 | Theo Kurniady (ambatheo)            |
 
-```
 ---
 
 ## License
 
 This project is licensed under the MIT License – see the [LICENSE](LICENSE.md) file for details.
-```
