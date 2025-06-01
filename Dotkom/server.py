@@ -2,7 +2,7 @@ import threading
 import socket
 from datetime import datetime
 from features.better_udp_socket import BetterUDPSocket
-from features.segment import Segment, SYN, ACK, FIN, RECV_BUFFER
+from features.segment import Segment, SYN, ACK, FIN, RECV_BUFFER, MAX_PAYLOAD_SIZE
 import queue
 import json
 import time
@@ -14,6 +14,8 @@ TIMEOUT = 30
 AFK_COUNTDOWN = 30
 SERVER_PASSWORD = "ambatheo"
 KILLED = False
+
+server_socket = None
 clients = {}
 client_lock = threading.Lock()
 
@@ -81,26 +83,54 @@ def queue_payload_clients(name, msg_type, payload):
             print(f"Queue succeed for {addr}")
 
 def send_queued_messages(client_addr):
-    global clients
+    """Kirim semua payload di antrean ke client_addr.
+
+    Format      : UDP datagram berisi Segment custom.
+    Reliabilitas: Kirim ulang FIN beberapa kali; tidak menunggu ACK.
+    """
+    global clients, server_socket
     client = clients.get(client_addr)
     if not client:
         return
+
     while not client['queue'].empty():
         try:
+            # --- Ambil payload JSON ---
             msg = client['queue'].get()
-            temp_sock = BetterUDPSocket()
-            temp_sock.remote_addr = client_addr
-            temp_sock.src_port = SRC_PORT
-            temp_sock.dest_port = client_addr[1]
-            print(f"[SERVER] Sending queued message to {client_addr}")
-            temp_sock.send(msg.encode())
+            data = msg.encode()
+
+            # --- Pecah <= MAX_PAYLOAD_SIZE (64 byte) ---
+            seq = 0
+            for i in range(0, len(data), MAX_PAYLOAD_SIZE):
+                chunk = data[i:i + MAX_PAYLOAD_SIZE]
+                seg = Segment(
+                    SRC_PORT,                 # src_port  = 42234
+                    client_addr[1],           # dest_port = port si klien
+                    seq_num=seq,
+                    payload=chunk
+                )
+                server_socket.socket.sendto(seg.pack(), client_addr)
+                seq += len(chunk)
+
+            # --- Kirim FIN beberapa kali agar klien tahu EoM ---
+            fin_seg = Segment(SRC_PORT, client_addr[1], seq_num=seq, flags=FIN)
+            for _ in range(3):
+                server_socket.socket.sendto(fin_seg.pack(), client_addr)
+
+            print(f"[SERVER] Sent {len(data)} bytes to {client_addr}")
+
         except Exception as e:
             print(f"[SERVER] Error sending to {client_addr}: {e}")
+
+    # shutdown housekeeping
     if KILLED:
         if client_addr in clients:
             del clients[client_addr]
         if not clients:
             os._exit(0)
+
+
+
 
 # Receiving messages from single client (thread)
 def handle_receive(sock_obj, client_addr):
@@ -166,7 +196,10 @@ def handle_receive(sock_obj, client_addr):
 def main(): 
     global TIMEOUT
     main_sock = BetterUDPSocket()
-    main_sock.bind(('127.0.0.1', SRC_PORT))
+    main_sock.socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    main_sock.bind(('0.0.0.0', SRC_PORT))
+    global server_socket
+    server_socket = main_sock
     print(f"[SERVER] Listening on port {SRC_PORT}...")
     result_queue = queue.Queue()
 
