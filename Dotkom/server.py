@@ -163,7 +163,7 @@ def handle_receive(sock_obj, client_addr):
 def main(): 
     global TIMEOUT
     main_sock = BetterUDPSocket()
-    main_sock.bind(('127.0.0.1', SRC_PORT))
+    main_sock.bind(('0.0.0.0', SRC_PORT))
     print(f"[SERVER] Listening on port {SRC_PORT}...")
     result_queue = queue.Queue()
 
