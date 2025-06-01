@@ -96,7 +96,7 @@ python dotkom/client.py
 
     ```sh
     --open di powershell
-    pinggy -p 443 -R0:127.0.0.1:42234 TE5L4FmeNFw+udp@free.pinggy.io
+    ./pinggy -p 443 -R0:127.0.0.1:42234 TE5L4FmeNFw+udp@free.pinggy.io
     ```
 
     Pada terminal Pinggy akan muncul tulisan seperti `rnhco-180-244-133-40.a.free.pinggy.link:41377 -> 127.0.0.1:42234` setelah koneksi tunnel berhasil. Salin URL sebelum `->`.
@@ -109,7 +109,7 @@ Sama seperti metode LAN, run `python client.py`.
 Di GUI, masukkan:
 
 -   _Your Name_: misal `Budi`
--   _Server IP_: URL pinggy.link:port yang diperoleh dari terminal pinggy, contoh: `rnhco-180-244-133-40.a.free.pinggy.link:41377`
+-   _Server IP_: URL `pinggy.link:port` yang diperoleh dari terminal pinggy, contoh: `rnhco-180-244-133-40.a.free.pinggy.link:41377`
 -   _Your Port_: misal `50000` (pilih port UDP yang kosong)
 -   Klik Connect
 
