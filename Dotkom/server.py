@@ -40,7 +40,8 @@ def afk_countdown(client_addr):
             client_name = clients[client_addr]['name']
             queue_payload_single_client(client_addr, "SERVER", "terminate_afk", "")
             send_queued_messages(client_addr)
-            del clients[client_addr]
+            if client_addr in clients:
+                del clients[client_addr]
             queue_payload_clients("SERVER", "message", f"Client {client_name} AFK too long lol, BYEEE!!")
             break
 
@@ -55,7 +56,8 @@ def heartbeat_countdown(client_addr):
         clients[client_addr]['time_out'] -= 1
         if clients[client_addr]['time_out'] <= 0:
             print(f"[SERVER] Client {client_addr} timed out, removing.")
-            del clients[client_addr]
+            if client_addr in clients:
+                del clients[client_addr]
             queue_payload_clients("SERVER", "message", f"Client {client_addr} timed out and has been removed.")
             break
 
@@ -146,7 +148,8 @@ def handle_receive(sock_obj, client_addr):
             elif msg_type == "disconnect":
                 if client_addr in clients:
                     disconnect_name = clients[client_addr].get("name")
-                    del clients[client_addr]
+                    if client_addr in clients:
+                        del clients[client_addr]
                     queue_payload_clients("SERVER", "message",f"- {disconnect_name} has left the chat!")
                     print(f"[SERVER] Client {client_addr} disconnected and removed from list.")
                     return
